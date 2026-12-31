@@ -152,6 +152,7 @@
     // Só o administrador abre os cronogramas; para os demais, os atalhos para eles somem do painel
     const inicio = '<script>window.claude=parent.__cityClaude;<\/script>' +
       (perfil.papel === 'admin' ? '' : '<style>a[href^="https://claude.ai/"]{display:none!important}</style>');
+    const topo = alvo === 'controle-de-entregas' ? CityTopo : { inicio: '', fim: '' };
     // Os botões "Visão externa" e "Copiar link" do painel passam a usar as páginas deste site
     const fim = '<script>if(typeof EXT_LINKS==="object"&&typeof atualizarBotoesExterno==="function")parent.__externasNoPainel(EXT_LINKS,atualizarBotoesExterno);<\/script>';
     window.__externasNoPainel = (links, redesenhar) => {
@@ -162,8 +163,8 @@
       };
       window.__ligarExternas();
     };
-    const corpo = data.html.replace(/<head[^>]*>/i, m => m + inicio), k = corpo.lastIndexOf('</body>');
-    const html = k < 0 ? corpo + fim : corpo.slice(0, k) + fim + corpo.slice(k);
+    const corpo = data.html.replace(/<head[^>]*>/i, m => m + inicio).replace(/<\/head>/i, m => topo.inicio + m), k = corpo.lastIndexOf('</body>');
+    const html = k < 0 ? corpo + fim + topo.fim : corpo.slice(0, k) + fim + topo.fim + corpo.slice(k);
     const q = $('quadro');
     q.onload = () => { try { q.contentDocument.addEventListener('click', interceptar, true); } catch (e) {} };
     if (alvo === 'controle-de-entregas' && perfil.papel !== 'admin') {
