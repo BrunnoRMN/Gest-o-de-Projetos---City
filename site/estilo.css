@@ -31,3 +31,5 @@ th{font-size:13px;color:var(--sub)}
 .aviso code{font-size:16px;user-select:all}
 #vazio{color:#fff;text-align:center;margin:15vh 20px}
 .obras{white-space:normal}.obras label{display:inline-block;margin:2px 14px 2px 0}
+#novidade{margin:0;padding:8px 14px;background:#FFF6EC;border-bottom:1px solid var(--lar)}
+a.botao{border:1px solid var(--lin);background:#fff;border-radius:6px;padding:6px 12px;text-decoration:none;color:inherit}a.botao:hover{border-color:var(--lar)}.aviso .linha{margin:10px 0 0}.aviso code{word-break:break-all}

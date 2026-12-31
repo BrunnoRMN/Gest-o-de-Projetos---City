@@ -15,7 +15,29 @@
   }
   // sessionStorage: ao fechar o navegador, é preciso entrar de novo
   const sb = supabase.createClient(cfg.url, cfg.chave, { auth: { storage: window.sessionStorage, detectSessionInUrl: false } });
-  let perfil = null, paginas = [], externas = [], ponte = null, aberta = null, senhaAtual = '', vez = 0;
+  let perfil = null, paginas = [], externas = [], ponte = null, aberta = null, vez = 0;
+
+  // ---------- Versão do site ----------
+  // O navegador guarda os arquivos por alguns minutos. Sem esta conferência, uma tela antiga
+  // poderia trabalhar com o banco já atualizado e mostrar o painel vazio.
+  const versao = document.querySelector('meta[name=versao]').content;
+  async function versaoNova() {
+    if (versao === 'local') return false;
+    try { const r = await fetch('versao.txt?' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim(); return r.ok && /^[0-9a-f]{7,40}$/.test(v) && v !== versao ? v : false; } catch (e) { return false; }
+  }
+  async function atualizarSite(v) {
+    if (sessionStorage.getItem('versao_tentada') === v) return false; // publicação ainda se espalhando: não entra em laço
+    sessionStorage.setItem('versao_tentada', v);
+    await fetch(location.pathname, { cache: 'reload' }).catch(() => {});
+    location.reload(); return true;
+  }
+  async function avisarVersao() { if (await versaoNova()) $('novidade').hidden = false; }
+  $('b-novidade').onclick = async () => {
+    if (ponte && ponte.temPendencia()) { $('b-novidade').textContent = 'Salvando… tente de novo em instantes'; return; }
+    sessionStorage.removeItem('versao_tentada'); const v = await versaoNova(); if (v) atualizarSite(v); else $('novidade').hidden = true;
+  };
+  setInterval(avisarVersao, 5 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) avisarVersao(); });
 
   // ---------- Entrada ----------
   function mostrarLogin(msg) {
@@ -31,11 +53,7 @@
     if (error) return mostrarLogin('Sem conexão com o servidor. Tente de novo.');
     if (!data || !data.ativo) { await sb.auth.signOut({ scope: 'local' }); return mostrarLogin('Seu acesso não está liberado. Fale com o administrador.'); }
     perfil = data;
-    if (perfil.trocar_senha) {
-      $('entrada').hidden = false; $('f-login').hidden = true; $('f-senha').hidden = false; $('s-email').value = perfil.email;
-      return;
-    }
-    senhaAtual = '';
+    if (perfil.trocar_senha) { await sb.auth.signOut({ scope: 'local' }); return mostrarLogin('Para entrar, abra o convite que você recebeu e crie sua senha.'); }
     $('entrada').hidden = true; $('sistema').hidden = false;
     $('quem').textContent = (perfil.nome || perfil.email) + ' · ' + PAPEIS[perfil.papel];
     await carregarMenu(); rota();
@@ -43,27 +61,36 @@
   $('f-login').onsubmit = async e => {
     e.preventDefault();
     const b = e.submitter || $('f-login').querySelector('button'); b.disabled = true; $('l-msg').textContent = '';
-    const senha = $('l-senha').value;
-    const { error } = await sb.auth.signInWithPassword({ email: $('l-email').value.trim(), password: senha });
+    const { error } = await sb.auth.signInWithPassword({ email: $('l-email').value.trim(), password: $('l-senha').value });
     b.disabled = false;
     if (error) {
       $('l-msg').textContent = error.status === 400 ? 'E-mail ou senha incorretos.'
         : error.status === 429 ? 'Muitas tentativas. Aguarde alguns minutos.' : 'Sem conexão com o servidor. Tente de novo.';
       return;
     }
-    senhaAtual = senha; entrar();
+    entrar();
   };
+  // Convite: o link traz um código que vale uma vez, por 7 dias
+  const codigoDoLink = () => (location.hash.match(/^#convite=([0-9a-f]{64})$/) || [])[1];
+  async function abrirConvite(codigo) {
+    await sb.auth.signOut({ scope: 'local' });
+    let c; try { c = await funcao({ acao: 'ver_convite', codigo }); } catch (e) { history.replaceState(null, '', location.pathname); return mostrarLogin(e.message); }
+    $('sistema').hidden = true; $('entrada').hidden = false; $('f-login').hidden = true; $('f-senha').hidden = false;
+    $('s-email').value = c.email; $('s-quem').textContent = (c.nome ? c.nome + ', você' : 'Você') + ' vai entrar com o e-mail ' + c.email + '.'; $('s-1').focus();
+  }
   $('f-senha').onsubmit = async e => {
     e.preventDefault();
-    const n = $('s-1').value, m = $('s-msg');
+    const n = $('s-1').value, m = $('s-msg'), b = $('f-senha').querySelector('button'); m.textContent = '';
     if (n !== $('s-2').value) { m.textContent = 'As senhas não são iguais.'; return; }
     if (n.length < 10) { m.textContent = 'Use ao menos 10 caracteres.'; return; }
-    if (n === senhaAtual) { m.textContent = 'Escolha uma senha diferente da provisória.'; return; }
-    const { error } = await sb.auth.updateUser({ password: n });
-    if (error) { m.textContent = error.code === 'same_password' ? 'Escolha uma senha diferente da provisória.' : 'Não foi possível salvar: ' + error.message; return; }
-    const r = await sb.rpc('senha_trocada');
-    if (r.error) { m.textContent = 'Não foi possível concluir. Tente de novo.'; return; }
-    m.textContent = ''; $('s-1').value = $('s-2').value = ''; entrar();
+    b.disabled = true;
+    try {
+      const { email } = await funcao({ acao: 'aceitar_convite', codigo: codigoDoLink(), senha: n });
+      history.replaceState(null, '', location.pathname); $('s-1').value = $('s-2').value = '';
+      const { error } = await sb.auth.signInWithPassword({ email, password: n });
+      if (error) mostrarLogin('Senha criada. Entre com seu e-mail e a senha nova.'); else await entrar();
+    } catch (x) { m.textContent = x.message; }
+    b.disabled = false;
   };
   $('sair').onclick = async () => {
     if (ponte && ponte.temPendencia() && !confirm('Há alterações que ainda não foram salvas. Sair mesmo assim?')) return;
@@ -76,7 +103,7 @@
     const { data } = await sb.from('paginas').select('slug,titulo,grupo,ordem,origem_url,somente_admin').order('ordem').order('slug');
     paginas = data || [];
     const itens = paginas.map(p => cria('a', { href: '#' + p.slug, textContent: p.titulo }));
-    if (perfil.papel === 'admin') itens.push(cria('a', { href: '#administracao', textContent: 'Administração' }));
+    if (perfil.papel === 'admin') itens.push(cria('a', { href: '#visao-externa', textContent: 'Visão Externa' }), cria('a', { href: '#administracao', textContent: 'Administração' }));
     $('menu').replaceChildren(...(itens.length > 1 ? itens : []));
   }
   function estado(s) {
@@ -104,7 +131,8 @@
     if (!perfil || $('sistema').hidden) return;
     let alvo = location.hash.slice(1);
     if (alvo === aberta && alvo) return;
-    if (alvo !== 'administracao' && !paginas.some(p => p.slug === alvo)) alvo = paginas[0] ? paginas[0].slug : (perfil.papel === 'admin' ? 'administracao' : '');
+    const daCasa = perfil.papel === 'admin' && (alvo === 'administracao' || alvo === 'visao-externa');
+    if (!daCasa && !paginas.some(p => p.slug === alvo)) alvo = paginas[0] ? paginas[0].slug : (perfil.papel === 'admin' ? 'administracao' : '');
     if (ponte && ponte.temPendencia() && !confirm('Há alterações que ainda não foram salvas. Trocar de página mesmo assim?')) {
       history.replaceState(null, '', '#' + aberta); return;
     }
@@ -113,7 +141,7 @@
     $('vazio').hidden = true; $('admin').hidden = true;
     document.querySelectorAll('#menu a').forEach(a => { if (a.hash === '#' + alvo) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (!alvo) { $('vazio').hidden = false; $('vazio').textContent = 'Nenhum dashboard publicado ainda.'; return; }
-    if (alvo === 'administracao') { if (perfil.papel === 'admin') { aberta = alvo; $('admin').hidden = false; admin(); } return; }
+    if (alvo === 'administracao' || alvo === 'visao-externa') { if (perfil.papel === 'admin') { aberta = alvo; $('admin').hidden = false; $('admin').replaceChildren(); if (alvo === 'visao-externa') telaExterna(); else admin(); } return; }
     const { data, error } = await sb.from('paginas').select('html').eq('slug', alvo).maybeSingle();
     if (n !== vez) return;
     if (error || !data) { $('vazio').hidden = false; $('vazio').textContent = 'Não foi possível abrir este dashboard. Atualize a página ou entre de novo.'; return; }
@@ -152,7 +180,7 @@
     const p = paginas.find(x => x.origem_url && a.href === x.origem_url);
     if (p) { ev.preventDefault(); ev.stopPropagation(); location.hash = p.slug; }
   }
-  addEventListener('hashchange', rota);
+  addEventListener('hashchange', () => { const c = codigoDoLink(); if (c) { fechar().then(() => abrirConvite(c)); } else rota(); });
   addEventListener('beforeunload', e => { if (ponte && ponte.temPendencia()) e.preventDefault(); });
 
   // ---------- Administração ----------
@@ -168,11 +196,34 @@
   }
   const dt = s => new Date(s).toLocaleString('pt-BR');
 
+  const tab = (cols, corpo) => cria('div', { className: 'rolar' }, cria('table', {}, cria('thead', {}, cria('tr', {}, ...cols.map(c => cria('th', { textContent: c })))), corpo));
+
+  // Um site por obra, aberto sem login
+  async function telaExterna() {
+    const corpo = cria('tbody'), aviso = cria('div', { className: 'aviso', textContent: 'Preparando as páginas…' });
+    $('admin').replaceChildren(cria('div', {}, cria('h2', { textContent: 'Visão Externa' }),
+      cria('p', { textContent: 'Um site por obra, só para leitura e sem login: quem tem o link, abre. Atualiza sozinho quando o Controle de Entregas é salvo.' }), aviso, tab(['Obra', 'Atualizada em', 'Link', ''], corpo)));
+    let falhou = false; try { await CityExternas.atualizar(sb); } catch (e) { falhou = true; }
+    await lerExternas();
+    corpo.replaceChildren(...externas.map(x => {
+      const url = CityExternas.link(x.slug);
+      const b = cria('button', { textContent: 'Copiar link', onclick: async () => { await navigator.clipboard.writeText(url); b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar link'; }, 2000); } });
+      return cria('tr', {}, cria('td', { textContent: x.titulo }), cria('td', { textContent: dt(x.atualizado_em) }), cria('td', {}, cria('a', { href: url, target: '_blank', rel: 'noopener', textContent: url.replace(/^https?:\/\//, '') })), cria('td', {}, b));
+    }));
+    aviso.hidden = !falhou && externas.length > 0;
+    aviso.textContent = falhou ? 'Não foi possível atualizar as páginas agora. Recarregue para tentar de novo.' : 'Nenhuma obra cadastrada ainda.';
+  }
+
   function admin() {
     const avisoP = cria('div', { hidden: true }), corpoP = cria('tbody');
     const avisar = (el, ...c) => { el.className = 'aviso'; el.hidden = false; el.replaceChildren(...c); };
-    const senhaDe = (email, s) => avisar(avisoP, 'Senha provisória de ' + email + ': ', cria('code', { textContent: s }),
-      cria('br'), 'Envie para a pessoa agora: ela não aparece de novo. No primeiro acesso o sistema pede uma senha nova.');
+    const mostrarConvite = (nome, email, codigo) => {
+      const link = location.origin + location.pathname + '#convite=' + codigo;
+      const texto = 'Olá' + (nome ? ', ' + nome : '') + '!\n\nVocê foi convidado para o sistema de Gestão de Projetos da City.\n\nAbra o link abaixo e crie sua senha:\n' + link + '\n\nSeu usuário é o e-mail ' + email + '. O link vale por 7 dias e só pode ser usado uma vez.';
+      const b = cria('button', { className: 'pri', type: 'button', textContent: 'Copiar convite', onclick: async () => { await navigator.clipboard.writeText(texto); b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar convite'; }, 2000); } });
+      const m = cria('a', { className: 'botao', href: 'mailto:' + encodeURIComponent(email) + '?subject=' + encodeURIComponent('Convite: Gestão de Projetos City') + '&body=' + encodeURIComponent(texto.replace(/\n/g, '\r\n')), textContent: 'Enviar por e-mail' });
+      avisar(avisoP, 'Convite de ' + email + ' pronto. Envie agora: o link não aparece de novo.', cria('br'), cria('code', { textContent: link }), cria('div', { className: 'linha' }, b, m));
+    };
 
     let equipes = [];
     const opcoesEquipe = atual => [cria('option', { value: '', textContent: 'Sem equipe (não vê obras)', selected: !atual }),
@@ -189,10 +240,10 @@
           : cria('select', { ariaLabel: 'Equipe de ' + p.email, onchange: () => mudar(p, { equipe_id: equipe.value ? +equipe.value : null }) }, ...opcoesEquipe(p.equipe_id));
         const acoes = eu ? ['(você)'] : [
           cria('button', { textContent: p.ativo ? 'Bloquear' : 'Liberar', onclick: () => mudar(p, { ativo: !p.ativo }) }), ' ',
-          cria('button', { textContent: 'Nova senha', onclick: async () => { try { senhaDe(p.email, (await funcao({ acao: 'redefinir', user_id: p.user_id })).senha); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } }), ' ',
+          cria('button', { textContent: 'Novo convite', onclick: async () => { if (!p.trocar_senha && !confirm('A senha atual de ' + p.email + ' deixa de funcionar e a pessoa cria outra pelo convite. Continuar?')) return; try { mostrarConvite(p.nome, p.email, (await funcao({ acao: 'convidar', user_id: p.user_id })).codigo); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } }), ' ',
           cria('button', { className: 'risco', textContent: 'Remover', onclick: async () => { if (!confirm('Remover o acesso de ' + p.email + '?')) return; try { await funcao({ acao: 'remover', user_id: p.user_id }); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } })];
         return cria('tr', {}, cria('td', { textContent: p.nome }), cria('td', { textContent: p.email }), cria('td', {}, sel), cria('td', {}, equipe),
-          cria('td', { textContent: !p.ativo ? 'Bloqueado' : p.trocar_senha ? 'Aguardando 1º acesso' : 'Ativo' }), cria('td', {}, ...acoes));
+          cria('td', { textContent: !p.ativo ? 'Bloqueado' : p.trocar_senha ? 'Convite pendente' : 'Ativo' }), cria('td', {}, ...acoes));
       }));
     }
     const nome = cria('input', { required: true }), email = cria('input', { type: 'email', required: true });
@@ -200,12 +251,11 @@
     const papel = cria('select', {}, ...['leitor', 'editor', 'admin'].map(v => cria('option', { value: v, textContent: PAPEIS[v] })));
     const novo = cria('form', { className: 'linha', onsubmit: async e => {
       e.preventDefault(); const b = e.submitter; if (b) b.disabled = true;
-      try { const r = await funcao({ acao: 'criar', nome: nome.value, email: email.value, papel: papel.value });
-        const eq = equipeN.value ? await sb.from('perfis').update({ equipe_id: +equipeN.value }).eq('email', email.value.trim().toLowerCase()) : {};
-        senhaDe(email.value, r.senha); if (eq.error) avisoP.append(cria('br'), 'A equipe não foi gravada: escolha na lista abaixo.'); novo.reset(); listarPessoas(); }
+      try { const em = email.value.trim().toLowerCase(), r = await funcao({ acao: 'criar', nome: nome.value, email: em, papel: papel.value, equipe_id: papel.value !== 'admin' && equipeN.value ? +equipeN.value : null });
+        mostrarConvite(nome.value.trim(), em, r.codigo); novo.reset(); listarPessoas(); }
       catch (x) { avisar(avisoP, x.message); }
       if (b) b.disabled = false;
-    } }, cria('label', {}, 'Nome', nome), cria('label', {}, 'E-mail', email), cria('label', {}, 'Papel', papel), cria('label', {}, 'Equipe', equipeN), cria('button', { className: 'pri', textContent: 'Dar acesso' }));
+    } }, cria('label', {}, 'Nome', nome), cria('label', {}, 'E-mail', email), cria('label', {}, 'Papel', papel), cria('label', {}, 'Equipe', equipeN), cria('button', { className: 'pri', textContent: 'Criar convite' }));
 
     // Equipes
     const avisoQ = cria('div', { hidden: true }), corpoQ = cria('tbody');
@@ -263,19 +313,6 @@
       if (!error) { novaP.reset(); listarPaginas(); }
     } }, cria('label', {}, 'Nome do dashboard', tit), cria('label', {}, 'Arquivo HTML', arqN), cria('button', { className: 'pri', textContent: 'Publicar' }));
 
-    // Visão externa
-    const corpoX = cria('tbody');
-    async function listarExternas() {
-      await lerExternas();
-      corpoX.replaceChildren(...externas.map(x => {
-        const url = CityExternas.link(x.slug);
-        const b = cria('button', { textContent: 'Copiar link', onclick: async () => { await navigator.clipboard.writeText(url); b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar link'; }, 2000); } });
-        return cria('tr', {}, cria('td', { textContent: x.titulo }), cria('td', { textContent: dt(x.atualizado_em) }),
-          cria('td', {}, cria('a', { href: url, target: '_blank', rel: 'noopener', textContent: 'Abrir' }), ' ', b));
-      }));
-    }
-    CityExternas.atualizar(sb).catch(() => {}).then(listarExternas);
-
     // Backup
     const avisoB = cria('div', { hidden: true });
     const arqB = cria('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => {
@@ -317,16 +354,18 @@
           avisar(avisoH, r.error ? r.error.message : 'Versão recolocada.'); listarHist(); listarPaginas();
         } })))));
     }
-    const tab = (cols, corpo) => cria('div', { className: 'rolar' }, cria('table', {}, cria('thead', {}, cria('tr', {}, ...cols.map(c => cria('th', { textContent: c })))), corpo));
     $('admin').replaceChildren(
       cria('div', {}, cria('h2', { textContent: 'Equipes' }), cria('p', { textContent: 'Marque as obras que cada equipe pode ver. Vale na hora para quem abrir ou atualizar a página.' }), avisoQ, novaQ, tab(['Equipe', 'Obras', ''], corpoQ)),
       cria('div', {}, cria('h2', { textContent: 'Pessoas' }), cria('p', { textContent: 'Leitor vê e editor altera o Controle de Entregas, só nas obras da sua equipe. Administrador vê todas as obras, os cronogramas e esta página.' }), avisoP, novo, tab(['Nome', 'E-mail', 'Papel', 'Equipe', 'Situação', ''], corpoP)),
       cria('div', {}, cria('h2', { textContent: 'Dashboards' }), avisoD, novaP, tab(['Nome', 'Quem vê', ''], lista)),
-      cria('div', {}, cria('h2', { textContent: 'Visão externa' }), cria('p', { textContent: 'Abre sem login, só para leitura, para quem tiver o link. Atualiza sozinha quando o Controle de Entregas é salvo.' }), tab(['Obra', 'Atualizada em', ''], corpoX)),
       cria('div', {}, cria('h2', { textContent: 'Backup' }), avisoB, botoes),
       cria('div', {}, cria('h2', { textContent: 'Histórico de alterações' }), cria('p', { textContent: 'Últimas 50 alterações. Nada é perdido ao sobrescrever.' }), avisoH, tab(['Quando', 'Item', 'Tipo', 'Quem', ''], corpoH)));
     listarEquipes(); listarPaginas(); listarHist();
   }
 
-  sb.auth.getSession().then(({ data }) => data.session ? entrar() : mostrarLogin());
+  (async () => {
+    const v = await versaoNova(); if (v && await atualizarSite(v)) return;
+    const c = codigoDoLink(); if (c) return abrirConvite(c);
+    const { data } = await sb.auth.getSession(); if (data.session) entrar(); else mostrarLogin();
+  })();
 })();

@@ -23,17 +23,29 @@ ok('estado separado por obra, na mesma ordem e com os mesmos dados', JSON.string
 ok('backup devolve exatamente os mesmos dados', carga.documentos.filter(d => d.caminho !== 'v2/state').every(d => eq(d.dados, r.data.documentos.find(x => x.caminho === d.caminho)?.dados)) && carga.paginas.filter(p => p.slug !== 'controle-de-entregas').every(p => r.data.paginas.find(x => x.slug === p.slug)?.html === p.html), 0);
 
 const e1 = await fn(A, { acao: 'criar', email: 'editor@teste.com', nome: 'Editora', papel: 'editor' }), l1 = await fn(A, { acao: 'criar', email: 'leitor@teste.com', nome: 'Leitor', papel: 'leitor' });
-ok('admin cria pessoas', e1.senha && l1.senha, [e1, l1]);
-const E = await entrar('editor@teste.com', e1.senha), L = await entrar('leitor@teste.com', l1.senha);
-ok('senha provisória não abre dados', (await E.from('documentos').select('caminho')).data.length === 0, 0);
-for (const [c, s] of [[E, 'senha-editor-1'], [L, 'senha-leitor-1']]) { await c.auth.updateUser({ password: s }); await c.rpc('senha_trocada'); }
+ok('admin cria convites', /^[0-9a-f]{64}$/.test(e1.codigo) && /^[0-9a-f]{64}$/.test(l1.codigo) && !e1.senha, [e1, l1]);
+const anonimo = novo(PUB), aceitar = (codigo, senha) => fn(anonimo, { acao: 'aceitar_convite', codigo, senha });
+ok('convite mostra de quem é', (await fn(anonimo, { acao: 'ver_convite', codigo: e1.codigo })).email === 'editor@teste.com', 0);
+ok('convite recusa senha curta e código inventado', (await aceitar(e1.codigo, 'curta')).erro === 400 && (await aceitar('a'.repeat(64), 'senha-boa-123')).erro === 410 && (await aceitar(undefined, 'senha-boa-123')).erro === 410, 0);
+ok('sem login não cria nem remove pessoas', (await fn(anonimo, { acao: 'criar', email: 'z@z.com', papel: 'admin' })).erro === 401 && (await fn(anonimo, { acao: 'remover', user_id: r.data?.x })).erro === 401, 0);
+ok('ninguém lê a tabela de convites', !!(await anonimo.from('convites').select('*')).error && !!(await A.from('convites').select('*')).error, 0);
+await adm.from('convites').update({ expira_em: '2020-01-01' }).eq('codigo_sha256', (await import('crypto')).createHash('sha256').update(l1.codigo).digest('hex'));
+ok('convite vencido não vale', (await aceitar(l1.codigo, 'senha-leitor-1')).erro === 410, 0);
+const idLe = (await A.from('perfis').select('user_id').eq('email', 'leitor@teste.com').single()).data.user_id, l2 = await fn(A, { acao: 'convidar', user_id: idLe });
+await aceitar(e1.codigo, 'senha-editor-0'); ok('convite só vale uma vez', (await aceitar(e1.codigo, 'senha-outra-99')).erro === 410, 0);
+const E0 = await entrar('editor@teste.com', 'senha-editor-0'), idE = (await A.from('perfis').select('user_id').eq('email', 'editor@teste.com').single()).data.user_id;
+const e2 = await fn(A, { acao: 'convidar', user_id: idE });
+ok('novo convite derruba a senha antiga e a sessão não se libera sozinha', !!(await novo(PUB).auth.signInWithPassword({ email: 'editor@teste.com', password: 'senha-editor-0' })).error && !!(await E0.rpc('senha_trocada')).error, 0);
+ok('com convite pendente não abre dados', (await E0.from('documentos').select('caminho')).data?.length === 0 && (await E0.from('paginas').select('slug')).data?.length === 0, 0);
+await aceitar(e2.codigo, 'senha-editor-1'); await aceitar(l2.codigo, 'senha-leitor-1');
+const E = await entrar('editor@teste.com', 'senha-editor-1'), L = await entrar('leitor@teste.com', 'senha-leitor-1');
 ok('sem equipe não recebe nenhuma obra', (await L.from('documentos').select('caminho')).data.length === 0 && !!(await E.rpc('salvar_documento', { p_caminho: 'obra/nova0', p_dados: {}, p_versao: 0 })).error, 0);
 const C39 = 'emp_1791379507396', C19 = 'emp_1792695912476';
 const eq1 = (await A.from('equipes').insert({ nome: 'Equipe Brunno' }).select().single()).data.id, eq2 = (await A.from('equipes').insert({ nome: 'Equipe Nayda' }).select().single()).data.id;
 await A.from('equipe_obras').insert([{ equipe_id: eq1, emp_id: C39 }, { equipe_id: eq1, emp_id: 't3' }, { equipe_id: eq2, emp_id: C19 }]);
 await A.from('perfis').update({ equipe_id: eq1 }).neq('papel', 'admin');
-const n1 = await fn(A, { acao: 'criar', email: 'nayda@teste.com', nome: 'Nayda', papel: 'editor' }); await A.from('perfis').update({ equipe_id: eq2 }).eq('email', 'nayda@teste.com');
-const N = await entrar('nayda@teste.com', n1.senha); await N.auth.updateUser({ password: 'senha-nayda-11' }); await N.rpc('senha_trocada');
+const n1 = await fn(A, { acao: 'criar', email: 'nayda@teste.com', nome: 'Nayda', papel: 'editor', equipe_id: eq2 }); await aceitar(n1.codigo, 'senha-nayda-11');
+const N = await entrar('nayda@teste.com', 'senha-nayda-11');
 const obras = async c => [...new Set((await c.from('documentos').select('caminho')).data.map(d => d.caminho.split('/')[1]))].sort().join();
 ok('cada equipe só recebe as suas obras', await obras(E) === [C39, 't3'].sort().join() && await obras(L) === await obras(E) && await obras(N) === C19, [await obras(E), await obras(N)]);
 const tudoN = JSON.stringify((await N.from('documentos').select('*')).data) + JSON.stringify((await N.from('paginas').select('*')).data);

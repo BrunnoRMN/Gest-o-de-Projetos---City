@@ -152,6 +152,6 @@ ${dica}
     rodando = (async () => { let r; do { denovo = false; r = await executar(sb); } while (denovo); return r; })().finally(() => { rodando = null; });
     return rodando;
   }
-  const link = slug => new URL('externo.html?obra=' + encodeURIComponent(slug), document.baseURI).href;
+  const link = slug => new URL('visao-externa/?obra=' + encodeURIComponent(slug), document.baseURI).href;
   window.CityExternas = { atualizar, link };
 })();

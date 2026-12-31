@@ -10,6 +10,11 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.p.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v4
+      # Cada publicação muda o endereço dos arquivos, e versao.txt avisa as telas já abertas
+      - run: |
+          V=${GITHUB_SHA::12}
+          sed -i -E "s/(src|href)=\"([^\":]+\.(js|css))\"/\1=\"\2?v=$V\"/g; s/(name=\"versao\" content=\")local/\1$V/" site/index.html site/visao-externa/index.html
+          echo "$V" > site/versao.txt
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }

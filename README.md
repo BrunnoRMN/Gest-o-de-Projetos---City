@@ -8,7 +8,7 @@ Site estático (GitHub Pages) + Supabase (login, banco e permissões).
 |---|---|
 | `site/` | Tela de login, menu, administração e `ponte.js`, que liga os dashboards ao banco |
 | `supabase/migrations/` | Tabelas, permissões (RLS), histórico e funções de backup |
-| `supabase/functions/usuarios/` | Criação, nova senha e remoção de pessoas (só administrador) |
+| `supabase/functions/usuarios/` | Convite, criação de senha e remoção de pessoas (só administrador) |
 | `backup/Codigo.gs` | Google Apps Script: backup semanal no Drive e no e-mail |
 | `testes/` | Testes do banco e das telas contra o Supabase local |
 
@@ -19,8 +19,14 @@ Site estático (GitHub Pages) + Supabase (login, banco e permissões).
 
 A separação é feita no banco (RLS): cada obra é um documento `obra/<id>`, e o banco só entrega a cada pessoa as obras da equipe dela. A `ponte.js` remonta para o painel o documento único que ele espera.
 
+## Convites
+Cada pessoa entra por um convite: um link com código de uso único, válido por 7 dias, em que ela cria a própria senha. No banco fica só o resumo (SHA-256) do código. **Novo convite** também serve para quem esqueceu a senha.
+
+## Publicação
+Cada envio para `main` publica o site com uma versão nova (`versao.txt`). A tela confere a versão ao abrir e se recarrega sozinha; se já estiver em uso, mostra um aviso com o botão de atualizar.
+
 ## Visão externa
-Uma página por obra em `externo.html?obra=<código>`, aberta sem login e só para leitura. O navegador de quem edita o painel a regrava após cada salvamento (`externas.js`), e o Gantt vem do cronograma vinculado. Os links ficam em Administração.
+Uma página por obra em `visao-externa/?obra=<código>`, aberta sem login e só para leitura. O navegador de quem edita o painel a regrava após cada salvamento (`externas.js`), e o Gantt vem do cronograma vinculado. Os links ficam no menu Visão Externa.
 
 ## Backup semanal
 1. No sistema: Administração > Backup > **Gerar chave do backup semanal**.

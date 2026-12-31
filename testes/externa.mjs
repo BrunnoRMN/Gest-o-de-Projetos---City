@@ -11,7 +11,7 @@ await p.goto('http://127.0.0.1:8099/'); await p.fill('#l-email', 'admin@teste.co
 await p.waitForTimeout(1500);
 const f = p.frames().find(x => x.parentFrame() === p.mainFrame());
 let links = {}; for (let i = 0; i < 40; i++) { links = await f.evaluate(() => EXT_LINKS).catch(() => ({})); if (Object.keys(links).length === 3 && !Object.values(links).some(l => /claude/.test(l))) break; await p.waitForTimeout(500); }
-ok('três páginas geradas e botões do painel apontam para o site', Object.keys(links).length === 3 && Object.values(links).every(l => /externo\.html\?obra=/.test(l)), links);
+ok('três páginas geradas e botões do painel apontam para o site', Object.keys(links).length === 3 && Object.values(links).every(l => /visao-externa\/\?obra=/.test(l)), links);
 ok('painel aberto não foi afetado pelo gerador', await f.evaluate(() => isWriter && Object.keys(EMPS).length === 3));
 const pub = await b.newContext({ viewport: { width: 1300, height: 850 } }); await pub.route(/fonts\.g/, r => r.abort());
 const textos = {};
@@ -29,5 +29,5 @@ for (const [id, arq] of Object.entries(mapa)) { const q = await pub.newPage(); a
 await f.evaluate(() => { const r = EMPS.t3[Object.keys(EMPS.t3).find(k => k === 'PPE')] || Object.values(EMPS.t3).find(v => v && v.PPE).PPE; r[0].resp = 'EMPRESA TESTE X'; return persist(); }).catch(e => ok('editar', false, e.message));
 await p.waitForTimeout(7000); const q = await pub.newPage(); await q.goto(links.t3); 
 ok('salvar no painel atualiza a página externa, mesmo link', /EMPRESA TESTE X/.test(await (await dentro(q)).evaluate(() => document.body.textContent)));
-const n = await pub.newPage(); await n.goto('http://127.0.0.1:8099/externo.html?obra=city-39'); await n.waitForTimeout(800); ok('link inválido avisa', /não encontrada/.test(await n.textContent('#aviso')));
+const n = await pub.newPage(); await n.goto('http://127.0.0.1:8099/visao-externa/?obra=city-39'); await n.waitForTimeout(800); ok('link inválido avisa', /não encontrada/.test(await n.textContent('#aviso')));
 ok('sem erros', !erros.length, erros); await b.close(); console.log(falhas ? falhas + ' falha(s)' : 'tudo ok'); process.exit(falhas ? 1 : 0);

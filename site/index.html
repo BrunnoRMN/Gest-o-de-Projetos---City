@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="versao" content="local">
 <title>Gestão de Projetos</title>
 <link rel="stylesheet" href="estilo.css">
 </head>
@@ -17,14 +18,14 @@
     <label>Senha<input id="l-senha" type="password" autocomplete="current-password" required></label>
     <button class="pri">Entrar</button>
     <p class="msg" id="l-msg" role="alert"></p>
-    <p class="dica">Esqueceu a senha? Peça uma senha provisória ao administrador.</p>
+    <p class="dica">Primeiro acesso ou senha esquecida: peça um convite ao administrador.</p>
   </form>
   <form id="f-senha" class="cartao" hidden>
     <h1>Crie sua senha</h1>
-    <p>A senha provisória só vale para o primeiro acesso.</p>
+    <p id="s-quem"></p>
     <input type="text" id="s-email" autocomplete="username" hidden>
-    <label>Nova senha (mínimo 10 caracteres)<input id="s-1" type="password" minlength="10" autocomplete="new-password" required></label>
-    <label>Repita a nova senha<input id="s-2" type="password" minlength="10" autocomplete="new-password" required></label>
+    <label>Senha (mínimo 10 caracteres)<input id="s-1" type="password" minlength="10" autocomplete="new-password" required></label>
+    <label>Repita a senha<input id="s-2" type="password" minlength="10" autocomplete="new-password" required></label>
     <button class="pri">Salvar e entrar</button>
     <p class="msg" id="s-msg" role="alert"></p>
   </form>
@@ -38,6 +39,7 @@
     <span id="quem"></span>
     <button id="sair">Sair</button>
   </header>
+  <p id="novidade" hidden>Há uma versão nova do sistema. <button id="b-novidade">Atualizar agora</button></p>
   <iframe id="quadro" title="Dashboard" hidden></iframe>
   <section id="admin" hidden></section>
   <p id="vazio" hidden></p>

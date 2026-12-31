@@ -20,7 +20,7 @@ const A = await pessoa('admin@teste.com', 'senha-admin-123'), fa = await painel(
 const carga = JSON.parse(fs.readFileSync('/home/user/carga/carga-inicial.json')), st = carga.documentos.find(d => d.caminho === 'v2/state').dados;
 ok('painel mostra todas as obras', await fa.evaluate(() => Object.values(EMPS).map(e => e.nome).join()) === Object.values(st.emps).map(e => e.nome).join(), await fa.evaluate(() => Object.values(EMPS).map(e => e.nome)));
 await A.waitForTimeout(1000); await A.screenshot({ path: F + '/painel.png' });
-ok('menu com 3 dashboards + administração', await A.locator('#menu a').count() === 4);
+ok('menu com 3 dashboards + Visão Externa + administração', await A.locator('#menu a').count() === 5);
 
 // Dois editando obras/campos diferentes ao mesmo tempo
 const E = await pessoa('editor@teste.com', 'senha-editor-1'), fe = await painel(E);
@@ -49,12 +49,14 @@ await fc.click('a[href*="MfzCohLHkP6MCQNVG1oi3j"]'); await A.waitForTimeout(1200
 
 // Administração
 await A.click('#menu a:has-text("Administração")'); await A.waitForTimeout(1200);
-await A.getByLabel('Nome', { exact: true }).fill('Fulana Teste'); await A.locator('#admin input[type=email]').fill('nova' + Date.now() + '@teste.com'); await A.click('text=Dar acesso');
-await A.waitForSelector('#admin code'); const senha = await A.textContent('#admin code'); const email = (await A.textContent('.aviso')).match(/de (\S+):/)[1];
+await A.getByLabel('Nome', { exact: true }).fill('Fulana Teste'); await A.locator('#admin input[type=email]').fill('nova' + Date.now() + '@teste.com'); await A.click('text=Criar convite');
+await A.waitForSelector('#admin code'); const convite = await A.textContent('#admin code'), mail = await A.getAttribute('a.botao', 'href'), email = decodeURIComponent(mail.match(/mailto:([^?]+)/)[1]); ok('e-mail do convite traz o link', decodeURIComponent(mail).includes(convite));
 await A.waitForTimeout(500); await A.screenshot({ path: F + '/admin.png' });
+await A.click('#menu a:has-text("Visão Externa")'); await A.waitForFunction(() => document.querySelectorAll('#admin tbody tr').length === 3, null, { timeout: 25000 }); await A.screenshot({ path: F + '/visao.png' }); ok('menu Visão Externa lista as 3 obras', true); await A.click('#menu a:has-text("Administração")'); await A.waitForTimeout(800);
 const [dl] = await Promise.all([A.waitForEvent('download'), A.click('text=Baixar backup agora')]); const bk = JSON.parse(fs.readFileSync(await dl.path())); ok('baixa backup', bk.documentos.length === 14 && bk.paginas.length === 3);
-const N = await pessoa(email, senha, 390); await N.waitForSelector('#f-senha:not([hidden])'); await N.fill('#s-1', 'minha-senha-nova'); await N.fill('#s-2', 'minha-senha-nova'); await N.click('#f-senha button'); await N.waitForFunction(() => /Nenhuma obra liberada/.test(document.getElementById('vazio').textContent)); ok('primeiro acesso troca a senha; sem equipe, nenhuma obra', true);
-await N.click('#sair'); await N.waitForSelector('#f-login:not([hidden])'); ok('sair limpa a cópia local', await N.evaluate(() => localStorage.getItem('city_dash_v2') === null));
+const N = await pessoa('x@x.com', 'nada', 390); await N.goto('about:blank'); await N.goto(convite); await N.waitForSelector('#f-senha:not([hidden])'); await N.screenshot({ path: F + '/convite.png' });
+ok('convite mostra o e-mail da pessoa', (await N.textContent('#s-quem')).includes(email)); await N.fill('#s-1', 'minha-senha-nova'); await N.fill('#s-2', 'minha-senha-nova'); await N.click('#f-senha button'); await N.waitForFunction(() => /Nenhuma obra liberada/.test(document.getElementById('vazio').textContent)); ok('pessoa cria a senha pelo convite e entra; sem equipe, nenhuma obra', true);
+await N.click('#sair'); await N.waitForSelector('#f-login:not([hidden])'); ok('convite usado não abre de novo', await N.goto('about:blank').then(() => N.goto(convite)).then(() => N.waitForFunction(() => /não vale mais/.test(document.getElementById('l-msg').textContent))).then(() => true)); ok('sair limpa a cópia local', await N.evaluate(() => localStorage.getItem('city_dash_v2') === null));
 
 // O editor recebe a alteração do outro depois da janela de 60 s do painel
 await E.waitForTimeout(Math.max(0, 52000)); for (let i = 0; i < 25 && (await leMem(fe)).join() !== 'EMPRESA A,EMPRESA B'; i++) await E.waitForTimeout(1000);
