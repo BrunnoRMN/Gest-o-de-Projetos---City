@@ -99,10 +99,13 @@
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && !$('sistema').hidden) fechar().then(() => mostrarLogin('Sua sessão terminou. Entre de novo.')); });
 
   // ---------- Menu e dashboards ----------
+  const eCrono = p => p.grupo === 'Cronogramas', veCronos = () => perfil.papel === 'admin' || !!perfil.coordenador;
   async function carregarMenu() {
     const { data } = await sb.from('paginas').select('slug,titulo,grupo,ordem,origem_url,somente_admin').order('ordem').order('slug');
     paginas = data || [];
-    const itens = paginas.map(p => cria('a', { href: '#' + p.slug, textContent: p.titulo }));
+    // Os cronogramas ficam juntos num painel só, com uma aba por obra
+    const itens = paginas.filter(p => !eCrono(p)).map(p => cria('a', { href: '#' + p.slug, textContent: p.titulo }));
+    if (veCronos()) itens.push(cria('a', { href: '#cronogramas', textContent: 'Cronogramas' }));
     if (perfil.papel === 'admin') itens.push(cria('a', { href: '#visao-externa', textContent: 'Visão Externa' }), cria('a', { href: '#administracao', textContent: 'Administração' }));
     $('menu').replaceChildren(...(itens.length > 1 ? itens : []));
   }
@@ -131,17 +134,23 @@
     if (!perfil || $('sistema').hidden) return;
     let alvo = location.hash.slice(1);
     if (alvo === aberta && alvo) return;
-    const daCasa = perfil.papel === 'admin' && (alvo === 'administracao' || alvo === 'visao-externa');
+    const admin_ = perfil.papel === 'admin', pedeCrono = alvo === 'cronogramas' || alvo.startsWith('cronograma-');
+    const daCasa = (admin_ && (alvo === 'administracao' || alvo === 'visao-externa')) || (veCronos() && pedeCrono);
     if (!daCasa && !paginas.some(p => p.slug === alvo)) alvo = paginas[0] ? paginas[0].slug : (perfil.papel === 'admin' ? 'administracao' : '');
     if (ponte && ponte.temPendencia() && !confirm('Há alterações que ainda não foram salvas. Trocar de página mesmo assim?')) {
       history.replaceState(null, '', '#' + aberta); return;
     }
     const n = ++vez;
     await fechar();
-    $('vazio').hidden = true; $('admin').hidden = true;
-    document.querySelectorAll('#menu a').forEach(a => { if (a.hash === '#' + alvo) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    $('vazio').hidden = true; $('admin').hidden = true; $('abas').hidden = true;
+    document.querySelectorAll('#menu a').forEach(a => { if (a.hash === '#' + (pedeCrono && daCasa ? 'cronogramas' : alvo)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (!alvo) { $('vazio').hidden = false; $('vazio').textContent = 'Nenhum dashboard publicado ainda.'; return; }
     if (alvo === 'administracao' || alvo === 'visao-externa') { if (perfil.papel === 'admin') { aberta = alvo; $('admin').hidden = false; $('admin').replaceChildren(); if (alvo === 'visao-externa') telaExterna(); else admin(); } return; }
+    if (daCasa && pedeCrono) {
+      const escolhida = await abrirCronogramas(alvo, n); if (n !== vez) return;
+      aberta = alvo; if (!escolhida) return;
+      alvo = escolhida; aberta = alvo; history.replaceState(null, '', '#' + alvo);
+    }
     const { data, error } = await sb.from('paginas').select('html').eq('slug', alvo).maybeSingle();
     if (n !== vez) return;
     if (error || !data) { $('vazio').hidden = false; $('vazio').textContent = 'Não foi possível abrir este dashboard. Atualize a página ou entre de novo.'; return; }
@@ -149,10 +158,12 @@
     ponte = CityPonte.criarPonte(sb, perfil, estado);
     window.__cityClaude = ponte.claude;
     // O dashboard roda num quadro da mesma origem e encontra window.claude pronto, como no Claude
-    // Só o administrador abre os cronogramas; para os demais, os atalhos para eles somem do painel
+    // Só administrador e coordenador abrem os cronogramas; para os demais, os atalhos para eles somem do painel
     const inicio = '<script>window.claude=parent.__cityClaude;<\/script>' +
-      (perfil.papel === 'admin' ? '' : '<style>a[href^="https://claude.ai/"]{display:none!important}</style>');
-    const topo = alvo === 'controle-de-entregas' ? CityTopo : { inicio: '', fim: '' };
+      (veCronos() ? '' : '<style>a[href^="https://claude.ai/"],a[href^="#cronograma"]{display:none!important}</style>');
+    const topo = alvo === 'controle-de-entregas' ? CityTopo
+      : pedeCrono ? { inicio: '<style>.wrap{max-width:none!important}.head .brand{display:none!important}@media(min-width:900px){.head{grid-template-columns:minmax(0,1fr) auto!important}}</style>', fim: '' } // a logo já está no menu
+      : { inicio: '', fim: '' };
     // Os botões "Visão externa" e "Copiar link" do painel passam a usar as páginas deste site
     const fim = '<script>if(typeof EXT_LINKS==="object"&&typeof atualizarBotoesExterno==="function")parent.__externasNoPainel(EXT_LINKS,atualizarBotoesExterno);<\/script>';
     window.__externasNoPainel = (links, redesenhar) => {
@@ -178,7 +189,7 @@
   // Links entre dashboards (antes apontavam para claude.ai) abrem aqui dentro
   function interceptar(ev) {
     const a = ev.target.closest && ev.target.closest('a[href]'); if (!a) return;
-    const p = paginas.find(x => x.origem_url && a.href === x.origem_url);
+    const p = paginas.find(x => (x.origem_url && a.href === x.origem_url) || a.getAttribute('href') === '#' + x.slug);
     if (p) { ev.preventDefault(); ev.stopPropagation(); location.hash = p.slug; }
   }
   addEventListener('hashchange', () => { const c = codigoDoLink(); if (c) { fechar().then(() => abrirConvite(c)); } else rota(); });
@@ -198,6 +209,95 @@
   const dt = s => new Date(s).toLocaleString('pt-BR');
 
   const tab = (cols, corpo) => cria('div', { className: 'rolar' }, cria('table', {}, cria('thead', {}, cria('tr', {}, ...cols.map(c => cria('th', { textContent: c })))), corpo));
+
+  // ---------- Cronogramas: uma aba por obra (coordenador lê; administrador cria e troca) ----------
+  const apelido = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const hojeISO = () => new Date().toLocaleDateString('sv-SE');
+  async function lerCronogramas() {
+    const [, { data, error }] = await Promise.all([carregarMenu(), sb.rpc('cronogramas')]);
+    if (error || !data) throw new Error('Não foi possível ler os cronogramas.');
+    const usadas = new Set();
+    const obras = data.map(o => {
+      const id = o.id, doc = o.dados ? { dados: o.dados, versao: o.versao } : null, url = doc && doc.dados.url;
+      const pagina = url && paginas.find(p => eCrono(p) && (p.origem_url === url || '#' + p.slug === url)) || null;
+      if (pagina) usadas.add(pagina.slug);
+      return { id, nome: o.nome || id, doc, pagina, ancora: pagina ? pagina.slug : 'cronograma-obra-' + id };
+    });
+    // Cronograma publicado que não está ligado a nenhuma obra continua acessível
+    const soltos = paginas.filter(p => eCrono(p) && !usadas.has(p.slug)).map(p => ({ id: null, nome: p.titulo.replace(/^Cronograma\s+/i, ''), doc: null, pagina: p, ancora: p.slug }));
+    return { abas: obras.filter(o => o.doc || o.pagina).concat(soltos), semCrono: obras.filter(o => !o.doc && !o.pagina) };
+  }
+  async function salvarCrono(o, campos) {
+    const { data, error } = await sb.rpc('salvar_documento', { p_caminho: 'crono/' + o.id, p_dados: { ...(o.doc ? o.doc.dados : {}), obra: o.nome, ...campos }, p_versao: o.doc ? o.doc.versao : 0 });
+    if (error) throw error; if (!data[0].ok) throw new Error('Outra pessoa alterou este cronograma agora. Atualize a página e tente de novo.');
+  }
+  // Guarda o arquivo e liga à obra: o painel e a Visão externa passam a mostrar este cronograma
+  async function guardarArquivo(o, arquivo) {
+    const html = await arquivo.text();
+    if (!/<html[\s>]/i.test(html)) throw new Error('Este arquivo não é o cronograma em HTML.');
+    let slug = o.pagina && o.pagina.slug;
+    if (slug) { const { data, error } = await sb.from('paginas').update({ html }).eq('slug', slug).select('slug'); if (error || !data.length) throw error || new Error('Não foi possível gravar.'); }
+    else {
+      slug = 'cronograma-' + apelido(o.nome); if (paginas.some(p => p.slug === slug) || slug.startsWith('cronograma-obra-')) slug += '-' + Date.now().toString(36);
+      const { error } = await sb.from('paginas').insert({ slug, titulo: 'Cronograma ' + o.nome, grupo: 'Cronogramas', html }); if (error) throw error;
+    }
+    if (o.id) await salvarCrono(o, { status: 'publicado', publicadoEm: hojeISO(), url: o.pagina && o.doc && o.doc.dados.url || '#' + slug });
+    return slug;
+  }
+  const irPara = h => { aberta = null; if (location.hash === '#' + h) rota(); else location.hash = h; };
+  function botaoArquivo(o, texto, classe) {
+    const arq = cria('input', { type: 'file', accept: '.html', hidden: true, onchange: async () => {
+      const f = arq.files[0]; arq.value = ''; if (!f) return;
+      if (o.pagina && !confirm('Substituir o cronograma de ' + o.nome + ' por este arquivo? A versão atual fica no histórico.')) return;
+      b.disabled = true; try { irPara(await guardarArquivo(o, f)); } catch (e) { alert('Não foi possível guardar: ' + e.message); } b.disabled = false;
+    } });
+    const b = cria('button', { className: classe || '', type: 'button', textContent: texto, onclick: () => arq.click() });
+    return cria('span', {}, arq, b);
+  }
+  // Mostra as abas; devolve o endereço da página a abrir, ou nada quando a própria tela já basta
+  async function abrirCronogramas(alvo, n) {
+    let c; try { c = await lerCronogramas(); } catch (e) { if (n === vez) { $('vazio').hidden = false; $('vazio').textContent = e.message; } return; }
+    if (n !== vez) return;
+    document.querySelector('#menu a[href="#cronogramas"]')?.setAttribute('aria-current', 'page');
+    const chefe = perfil.papel === 'admin', nova = chefe && (alvo === 'cronograma-novo' || !c.abas.length);
+    if (!chefe && !c.abas.length) { $('vazio').hidden = false; $('vazio').textContent = 'Nenhum cronograma publicado ainda.'; return; }
+    const atual = nova ? null : c.abas.find(o => o.ancora === alvo || 'cronograma-obra-' + o.id === alvo) || c.abas[0];
+    const marcar = (a, sim) => { if (sim) a.setAttribute('aria-current', 'page'); return a; };
+    $('abas').replaceChildren(...c.abas.map(o => marcar(cria('a', { href: '#' + o.ancora, textContent: o.nome + (o.pagina ? '' : ' (em preparação)') }), o === atual)),
+      ...(chefe ? [marcar(cria('a', { className: 'nova', href: '#cronograma-novo', textContent: '+ Novo cronograma' }), nova)] : []),
+      ...(chefe && atual && atual.pagina ? [cria('span', { className: 'direita' }, botaoArquivo(atual, 'Atualizar arquivo'))] : []));
+    $('abas').hidden = false;
+    if (atual && atual.pagina) return atual.pagina.slug;
+    $('admin').hidden = false;
+    const passos = 'Envie o arquivo .mpp da obra ao Claude, no chat do projeto. Ele monta o cronograma no padrão das outras obras e devolve o arquivo para carregar aqui.';
+    if (atual) {
+      const d = atual.doc.dados, br = x => x ? x.split('-').reverse().join('/') : 'não informado';
+      $('admin').replaceChildren(cria('div', {}, cria('h2', { textContent: 'Cronograma ' + atual.nome + ': em preparação' }),
+        cria('p', { textContent: 'Recebimento da base de arquitetura: ' + br(d.recebimento) + ' · Kickoff: ' + br(d.kickoff) }), ...(!chefe ? [] : [cria('p', { textContent: passos }),
+        cria('div', { className: 'linha' }, botaoArquivo(atual, 'Carregar cronograma (.html)', 'pri'),
+          cria('button', { className: 'risco', type: 'button', textContent: 'Cancelar', onclick: async () => {
+            if (!confirm('Cancelar o cronograma de ' + atual.nome + '?')) return;
+            const { error } = await sb.from('documentos').delete().eq('caminho', 'crono/' + atual.id); if (error) alert(error.message); else irPara('cronogramas');
+          } }))])));
+      return;
+    }
+    const aviso = cria('div', { hidden: true, className: 'aviso' });
+    const obra = cria('select', { required: true }, ...c.semCrono.map(o => cria('option', { value: o.id, textContent: o.nome })));
+    const receb = cria('input', { type: 'date' }), kick = cria('input', { type: 'date' }), arq = cria('input', { type: 'file', accept: '.html' });
+    const form = cria('form', { className: 'linha', onsubmit: async e => {
+      e.preventDefault(); const b = e.submitter; if (b) b.disabled = true;
+      const o = c.semCrono.find(x => x.id === obra.value);
+      try {
+        const campos = { status: 'solicitado', recebimento: receb.value, kickoff: kick.value, base: '', arquivo: '', obs: '', solicitadoEm: hojeISO(), solicitadoPor: perfil.nome || perfil.email };
+        if (arq.files[0]) { o.doc = { dados: campos, versao: 0 }; irPara(await guardarArquivo(o, arq.files[0])); }
+        else { await salvarCrono(o, campos); irPara('cronograma-obra-' + o.id); }
+      } catch (x) { aviso.hidden = false; aviso.textContent = 'Não foi possível criar: ' + x.message; if (b) b.disabled = false; }
+    } }, cria('label', {}, 'Obra', obra), cria('label', {}, 'Recebimento da base de arquitetura', receb), cria('label', {}, 'Kickoff dos projetos', kick),
+      cria('label', {}, 'Arquivo .html, se já tiver', arq), cria('button', { className: 'pri', textContent: 'Criar cronograma' }));
+    $('admin').replaceChildren(cria('div', {}, cria('h2', { textContent: 'Novo cronograma' }),
+      ...(c.semCrono.length ? [cria('p', { textContent: passos }), aviso, form]
+        : [cria('p', { textContent: 'Todas as obras já têm cronograma. Para uma obra nova, crie antes a edificação no Controle de Entregas, em "+ Nova edificação".' })])));
+  }
 
   // Um site por obra, aberto sem login
   async function telaExterna() {
@@ -239,12 +339,13 @@
           ...Object.entries(PAPEIS).map(([v, t]) => cria('option', { value: v, textContent: t, selected: v === p.papel })));
         const equipe = p.papel === 'admin' ? 'Todas as obras'
           : cria('select', { ariaLabel: 'Equipe de ' + p.email, onchange: () => mudar(p, { equipe_id: equipe.value ? +equipe.value : null }) }, ...opcoesEquipe(p.equipe_id));
+        const coord = cria('input', { type: 'checkbox', checked: !!p.coordenador, ariaLabel: 'Coordenador: ' + p.email, title: 'Coordenador: vê os cronogramas de todas as obras', onchange: () => mudar(p, { coordenador: coord.checked }) });
         const acoes = eu ? ['(você)'] : [
           cria('button', { textContent: p.ativo ? 'Bloquear' : 'Liberar', onclick: () => mudar(p, { ativo: !p.ativo }) }), ' ',
           cria('button', { textContent: 'Novo convite', onclick: async () => { if (!p.trocar_senha && !confirm('A senha atual de ' + p.email + ' deixa de funcionar e a pessoa cria outra pelo convite. Continuar?')) return; try { mostrarConvite(p.nome, p.email, (await funcao({ acao: 'convidar', user_id: p.user_id })).codigo); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } }), ' ',
           cria('button', { className: 'risco', textContent: 'Remover', onclick: async () => { if (!confirm('Remover o acesso de ' + p.email + '?')) return; try { await funcao({ acao: 'remover', user_id: p.user_id }); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } })];
         return cria('tr', {}, cria('td', { textContent: p.nome }), cria('td', { textContent: p.email }), cria('td', {}, sel), cria('td', {}, equipe),
-          cria('td', { textContent: !p.ativo ? 'Bloqueado' : p.trocar_senha ? 'Convite pendente' : 'Ativo' }), cria('td', {}, ...acoes));
+          cria('td', {}, p.papel === 'admin' ? 'Vê' : coord), cria('td', { textContent: !p.ativo ? 'Bloqueado' : p.trocar_senha ? 'Convite pendente' : 'Ativo' }), cria('td', {}, ...acoes));
       }));
     }
     const nome = cria('input', { required: true }), email = cria('input', { type: 'email', required: true });
@@ -302,18 +403,9 @@
           const { error } = await sb.from('paginas').update({ html: await f.text() }).eq('slug', p.slug);
           avisar(avisoD, error ? error.message : p.titulo + ' atualizado.');
         } });
-        return cria('tr', {}, cria('td', { textContent: p.titulo }), cria('td', { textContent: p.somente_admin ? 'Só administrador' : 'Toda a equipe' }), cria('td', {}, arq, cria('button', { textContent: 'Trocar arquivo HTML', onclick: () => arq.click() })));
+        return cria('tr', {}, cria('td', { textContent: p.titulo }), cria('td', { textContent: eCrono(p) ? 'Administrador e coordenadores' : p.somente_admin ? 'Só administrador' : 'Toda a equipe' }), cria('td', {}, arq, cria('button', { textContent: 'Trocar arquivo HTML', onclick: () => arq.click() })));
       }));
     }
-    const tit = cria('input', { required: true, placeholder: 'Cronograma City 45' }), arqN = cria('input', { type: 'file', accept: '.html', required: true });
-    const novaP = cria('form', { className: 'linha', onsubmit: async e => {
-      e.preventDefault();
-      const slug = tit.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      const { error } = await sb.from('paginas').insert({ slug, titulo: tit.value.trim(), html: await arqN.files[0].text() });
-      avisar(avisoD, error ? (error.code === '23505' ? 'Já existe um dashboard com esse nome.' : error.message) : 'Dashboard publicado.');
-      if (!error) { novaP.reset(); listarPaginas(); }
-    } }, cria('label', {}, 'Nome do dashboard', tit), cria('label', {}, 'Arquivo HTML', arqN), cria('button', { className: 'pri', textContent: 'Publicar' }));
-
     // Backup
     const avisoB = cria('div', { hidden: true });
     const arqB = cria('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => {
@@ -357,8 +449,8 @@
     }
     $('admin').replaceChildren(
       cria('div', {}, cria('h2', { textContent: 'Equipes' }), cria('p', { textContent: 'Marque as obras que cada equipe pode ver. Vale na hora para quem abrir ou atualizar a página.' }), avisoQ, novaQ, tab(['Equipe', 'Obras', ''], corpoQ)),
-      cria('div', {}, cria('h2', { textContent: 'Pessoas' }), cria('p', { textContent: 'Leitor vê e editor altera o Controle de Entregas, só nas obras da sua equipe. Administrador vê todas as obras, os cronogramas e esta página.' }), avisoP, novo, tab(['Nome', 'E-mail', 'Papel', 'Equipe', 'Situação', ''], corpoP)),
-      cria('div', {}, cria('h2', { textContent: 'Dashboards' }), avisoD, novaP, tab(['Nome', 'Quem vê', ''], lista)),
+      cria('div', {}, cria('h2', { textContent: 'Pessoas' }), cria('p', { textContent: 'Leitor vê e editor altera o Controle de Entregas, só nas obras da sua equipe. Administrador vê todas as obras, os cronogramas e esta página. Marque Coordenador em quem deve ver, só para leitura, os cronogramas de todas as obras.' }), avisoP, novo, tab(['Nome', 'E-mail', 'Papel', 'Equipe', 'Coordenador', 'Situação', ''], corpoP)),
+      cria('div', {}, cria('h2', { textContent: 'Dashboards' }), cria('p', { textContent: 'Para criar o cronograma de uma obra, use o menu Cronogramas.' }), avisoD, tab(['Nome', 'Quem vê', ''], lista)),
       cria('div', {}, cria('h2', { textContent: 'Backup' }), avisoB, botoes),
       cria('div', {}, cria('h2', { textContent: 'Histórico de alterações' }), cria('p', { textContent: 'Últimas 50 alterações. Nada é perdido ao sobrescrever.' }), avisoH, tab(['Quando', 'Item', 'Tipo', 'Quem', ''], corpoH)));
     listarEquipes(); listarPaginas(); listarHist();

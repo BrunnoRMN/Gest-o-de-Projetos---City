@@ -20,7 +20,7 @@ const A = await pessoa('admin@teste.com', 'senha-admin-123'), fa = await painel(
 const carga = JSON.parse(fs.readFileSync('/home/user/carga/carga-inicial.json')), st = carga.documentos.find(d => d.caminho === 'v2/state').dados;
 ok('painel mostra todas as obras', await fa.evaluate(() => Object.values(EMPS).map(e => e.nome).join()) === Object.values(st.emps).map(e => e.nome).join(), await fa.evaluate(() => Object.values(EMPS).map(e => e.nome)));
 await A.waitForTimeout(1000); await A.screenshot({ path: F + '/painel.png' });
-ok('menu com 3 dashboards + Visão Externa + administração', await A.locator('#menu a').count() === 5);
+ok('menu do administrador', (await A.locator('#menu a').allTextContents()).join() === 'Controle de Entregas,Cronogramas,Visão Externa,Administração');
 
 // Dois editando obras/campos diferentes ao mesmo tempo
 const E = await pessoa('editor@teste.com', 'senha-editor-1'), fe = await painel(E);
@@ -43,7 +43,7 @@ for (const t of await fy.evaluate(() => [...document.querySelectorAll('.tab')].m
 // Links e cronogramas (só administrador)
 await L.evaluate(() => { location.hash = 'cronograma-city-39'; }); await L.waitForTimeout(1200);
 ok('leitor não abre cronograma pelo endereço', await L.frames()[1].evaluate(() => typeof EMPS !== 'undefined'));
-await A.click('#menu a:has-text("City 39")'); await A.waitForTimeout(1500);
+await A.click('#menu a:has-text("Cronogramas")'); await A.waitForTimeout(1500);
 const fc = A.frames().find(f => f !== A.mainFrame() && f.parentFrame() === A.mainFrame()); ok('cronograma abre para o administrador', await fc.evaluate(() => D.tasks.length > 100 && document.getElementById('regua').children.length > 0));
 await fc.click('a[href*="MfzCohLHkP6MCQNVG1oi3j"]'); await A.waitForTimeout(1200); ok('link do cronograma volta ao painel aqui dentro', A.url().endsWith('#controle-de-entregas') && A.context().pages().length === 1, A.url());
 
@@ -56,7 +56,7 @@ await A.click('#menu a:has-text("Visão Externa")'); await A.waitForFunction(() 
 const [dl] = await Promise.all([A.waitForEvent('download'), A.click('text=Baixar backup agora')]); const bk = JSON.parse(fs.readFileSync(await dl.path())); ok('baixa backup', bk.documentos.length === 14 && bk.paginas.length === 3);
 const N = await pessoa('x@x.com', 'nada', 390); await N.goto('about:blank'); await N.goto(convite); await N.waitForSelector('#f-senha:not([hidden])'); await N.screenshot({ path: F + '/convite.png' });
 ok('convite mostra o e-mail da pessoa', (await N.textContent('#s-quem')).includes(email)); await N.fill('#s-1', 'minha-senha-nova'); await N.fill('#s-2', 'minha-senha-nova'); await N.click('#f-senha button'); await N.waitForFunction(() => /Nenhuma obra liberada/.test(document.getElementById('vazio').textContent)); ok('pessoa cria a senha pelo convite e entra; sem equipe, nenhuma obra', true);
-await N.click('#sair'); await N.waitForSelector('#f-login:not([hidden])'); ok('convite usado não abre de novo', await N.goto('about:blank').then(() => N.goto(convite)).then(() => N.waitForFunction(() => /não vale mais/.test(document.getElementById('l-msg').textContent))).then(() => true)); ok('sair limpa a cópia local', await N.evaluate(() => localStorage.getItem('city_dash_v2') === null));
+await N.click('#sair'); await N.waitForTimeout(1500); await N.waitForSelector('#f-login:not([hidden])'); ok('convite usado não abre de novo', await N.goto('about:blank').then(() => N.goto(convite)).then(() => N.waitForFunction(() => /não vale mais/.test(document.getElementById('l-msg').textContent))).then(() => true)); ok('sair limpa a cópia local', await N.evaluate(() => localStorage.getItem('city_dash_v2') === null));
 
 // O editor recebe a alteração do outro depois da janela de 60 s do painel
 await E.waitForTimeout(Math.max(0, 52000)); for (let i = 0; i < 25 && (await leMem(fe)).join() !== 'EMPRESA A,EMPRESA B'; i++) await E.waitForTimeout(1000);

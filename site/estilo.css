@@ -33,3 +33,7 @@ th{font-size:13px;color:var(--sub)}
 .obras{white-space:normal}.obras label{display:inline-block;margin:2px 14px 2px 0}
 #novidade{margin:0;padding:8px 14px;background:#FFF6EC;border-bottom:1px solid var(--lar)}
 a.botao{border:1px solid var(--lin);background:#fff;border-radius:6px;padding:6px 12px;text-decoration:none;color:inherit}a.botao:hover{border-color:var(--lar)}.aviso .linha{margin:10px 0 0}.aviso code{word-break:break-all}
+#abas{display:flex;align-items:center;gap:6px;padding:10px 20px;background:var(--fundo);flex-wrap:wrap}
+#abas a{padding:6px 14px;border-radius:20px;border:1px solid #8D949B;color:#fff;text-decoration:none;font-size:14px;white-space:nowrap}
+#abas a:hover{background:#50535A}#abas a[aria-current]{background:#B85A0C;border-color:#B85A0C;font-weight:600}
+#abas a.nova{border-style:dashed}#abas .direita{margin-left:auto}

@@ -56,6 +56,12 @@ r = await N.rpc('salvar_documento', { p_caminho: 'obra/emp_novo', p_dados: { obr
 ok('editor não exclui obra', !(await N.from('documentos').delete().eq('caminho', 'obra/emp_novo').select()).data?.length, 0);
 await A.from('documentos').delete().eq('caminho', 'obra/emp_novo'); ok('obra excluída não volta por outra tela aberta', !!(await N.rpc('salvar_documento', { p_caminho: 'obra/emp_novo', p_dados: {}, p_versao: 0 })).error, 0);
 for (const [n, c] of [['editor', E], ['leitor', L]]) { const x = (await c.from('paginas').select('slug,html')).data; ok(n + ' só recebe o Controle de Entregas', x.length === 1 && x[0].slug === 'controle-de-entregas', x.map(y => y.slug)); }
+ok('quem não é coordenador não recebe a lista de cronogramas', (await E.rpc('cronogramas')).data === null && !(await L.from('paginas').select('slug').eq('grupo', 'Cronogramas')).data.length, 0);
+ok('ninguém se torna coordenador sozinho', !(await N.from('perfis').update({ coordenador: true }).eq('email', 'nayda@teste.com').select()).data?.length, 0);
+await A.from('perfis').update({ coordenador: true }).eq('email', 'nayda@teste.com');
+{ const pg = (await N.from('paginas').select('slug,html')).data, ls = (await N.rpc('cronogramas')).data;
+  ok('coordenador lê todos os cronogramas e continua só com as obras da equipe', pg.length === 3 && ls.length === 3 && ls.every(o => Object.keys(o).sort().join() === 'dados,id,nome,versao') && await obras(N) === C19, [pg.map(x => x.slug), ls.length, await obras(N)]);
+  ok('coordenador não altera cronograma', !(await N.from('paginas').update({ html: 'x' }).eq('slug', 'cronograma-city-39').select('slug')).data?.length && !!(await N.from('paginas').insert({ slug: 'cronograma-x', titulo: 'x', html: 'x' })).error && !!(await N.rpc('salvar_documento', { p_caminho: 'crono/' + C39, p_dados: {}, p_versao: 1 })).error, 0); }
 ok('admin recebe os 3 dashboards', (await A.from('paginas').select('slug')).data.length === 3, 0);
 const anon = novo(PUB);
 r = await E.rpc('publicar_externa', { p_emp: 'emp_1791379507396', p_titulo: 'City 39', p_html: '<p>x</p>', p_impressao: 'a', p_dados_de: new Date().toISOString() }); const slugX = r.data;
@@ -65,6 +71,7 @@ r = await anon.rpc('externa', { p_slug: slugX }); ok('sem login abre pelo link, 
 ok('link inventado não abre', (await anon.rpc('externa', { p_slug: 'city-39' })).data === null, 0);
 ok('sem login não lista nem publica externas', !!(await anon.from('externas').select('slug')).error && !!(await anon.rpc('publicar_externa', { p_emp: 'x', p_titulo: 'x', p_html: 'x', p_impressao: 'x', p_dados_de: '2027-01-01' })).error, 0);
 ok('leitor não publica externa', !!(await L.rpc('publicar_externa', { p_emp: 'x', p_titulo: 'x', p_html: 'x', p_impressao: 'x', p_dados_de: '2027-01-01' })).error && !!(await L.rpc('desativar_externas', { p_existentes: ['x'] })).error, 0);
+ok('sem login não lista cronogramas', !!(await anon.rpc('cronogramas')).error, 0);
 for (const t of ['documentos', 'paginas', 'perfis', 'historico', 'externas']) { const x = await anon.from(t).select('*'); ok('sem login não lê ' + t, !x.data?.length, x); }
 ok('cadastro aberto bloqueado', !!(await anon.auth.signUp({ email: 'x@y.com', password: 'abcdefghijk' })).error, 0);
 ok('leitor não grava', (await L.rpc('salvar_documento', { p_caminho: 'crono/t3', p_dados: {}, p_versao: 0 })).error?.code === '42501', 0);
