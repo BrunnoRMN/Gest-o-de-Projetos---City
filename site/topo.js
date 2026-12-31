@@ -3,14 +3,14 @@
 window.CityTopo = (function () {
   const css = `
 .hdr .hdr-logo,.hdr .hdr-l{display:none!important}
-.emp-bar{border-bottom:none}
-.hdr{position:relative;z-index:5;min-height:210px;padding:14px 20px 18px;align-items:flex-end;border-bottom:2px solid #e07820}
-.hdr.sem-img{min-height:84px;align-items:center}
-.topo-img{position:absolute;inset:0;z-index:-2;background:#222 center 40%/cover no-repeat}
-.hdr:not(.sem-img)::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.25) 65%,rgba(0,0,0,.15))}
+body .emp-bar{border-bottom:none}
+body .hdr{position:relative;z-index:5;min-height:clamp(240px,21vw,420px);padding:14px 20px 18px;align-items:flex-end;align-content:flex-end;border-bottom:2px solid #e07820}
+body .hdr.sem-img{min-height:84px;align-items:center}
+.topo-img{position:absolute;inset:0;z-index:-2;background:#222 center 17%/cover no-repeat}
+.hdr:not(.sem-img)::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(to top,rgba(0,0,0,.85),rgba(0,0,0,.45) 25%,rgba(0,0,0,0) 50%)}
 .topo-nome{font-size:28px;line-height:1.2;font-weight:700;color:#fff;margin:0;overflow-wrap:anywhere}
 .hdr:not(.sem-img) .topo-nome{text-shadow:0 1px 6px rgba(0,0,0,.7)}
-@media(max-width:700px){.hdr{min-height:170px}.topo-nome{font-size:21px}}
+@media(max-width:700px){body .hdr:not(.sem-img){min-height:330px}.topo-nome{font-size:21px}}
 @media print{.topo-img,.hdr::before{display:none!important}.hdr{min-height:0!important}.topo-nome{color:#000;text-shadow:none!important}}`;
 
   function agente() {
