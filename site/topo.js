@@ -3,6 +3,7 @@
 window.CityTopo = (function () {
   const css = `
 .hdr .hdr-logo,.hdr .hdr-l{display:none!important}
+body .main,body .main>div[style*="max-width"]{max-width:none!important}
 body .emp-bar{border-bottom:none}
 body .hdr{position:relative;z-index:5;min-height:clamp(240px,21vw,420px);padding:14px 20px 18px;align-items:flex-end;align-content:flex-end;border-bottom:2px solid #e07820}
 body .hdr.sem-img{min-height:84px;align-items:center}
