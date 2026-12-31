@@ -6,7 +6,7 @@
     e.append(...filhos.filter(f => f !== null && f !== undefined));
     return e;
   };
-  const PAPEIS = { admin: 'Administrador', editor: 'Editor', leitor: 'Leitor' };
+  const PAPEIS = { admin: 'Administrador', gerente: 'Gerente', editor: 'Editor', leitor: 'Leitor' };
   const LS_PAINEL = 'city_dash_v2'; // cópia local que o painel guarda no navegador
   if (!/^https?:/.test(cfg.url)) {
     $('entrada').hidden = false; $('l-msg').textContent = 'Sistema ainda não configurado (config.js).';
@@ -99,14 +99,15 @@
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && !$('sistema').hidden) fechar().then(() => mostrarLogin('Sua sessão terminou. Entre de novo.')); });
 
   // ---------- Menu e dashboards ----------
-  const eCrono = p => p.grupo === 'Cronogramas', veCronos = () => perfil.papel === 'admin' || !!perfil.coordenador;
+  const eCrono = p => p.grupo === 'Cronogramas', veTudo = p => p.papel === 'admin' || p.papel === 'gerente', veCronos = () => veTudo(perfil) || !!perfil.coordenador;
   async function carregarMenu() {
     const { data } = await sb.from('paginas').select('slug,titulo,grupo,ordem,origem_url,somente_admin').order('ordem').order('slug');
     paginas = data || [];
     // Os cronogramas ficam juntos num painel só, com uma aba por obra
     const itens = paginas.filter(p => !eCrono(p)).map(p => cria('a', { href: '#' + p.slug, textContent: p.titulo }));
     if (veCronos()) itens.push(cria('a', { href: '#cronogramas', textContent: 'Cronogramas' }));
-    if (perfil.papel === 'admin') itens.push(cria('a', { href: '#visao-externa', textContent: 'Visão Externa' }), cria('a', { href: '#administracao', textContent: 'Administração' }));
+    if (veTudo(perfil)) itens.push(cria('a', { href: '#visao-externa', textContent: 'Visão Externa' }));
+    if (perfil.papel === 'admin') itens.push(cria('a', { href: '#administracao', textContent: 'Administração' }));
     $('menu').replaceChildren(...(itens.length > 1 ? itens : []));
   }
   function estado(s) {
@@ -121,7 +122,7 @@
     externas = data || []; window.__ligarExternas && window.__ligarExternas();
   }
   function agendarExternas(espera) {
-    clearTimeout(tExt); if (perfil.papel === 'leitor') return;
+    clearTimeout(tExt); if (!['admin', 'editor'].includes(perfil.papel)) return;
     tExt = setTimeout(async () => { try { await CityExternas.atualizar(sb); await lerExternas(); } catch (e) { console.warn('Visão externa não atualizada:', e.message); } }, espera);
   }
   async function fechar() {
@@ -135,7 +136,7 @@
     let alvo = location.hash.slice(1);
     if (alvo === aberta && alvo) return;
     const admin_ = perfil.papel === 'admin', pedeCrono = alvo === 'cronogramas' || alvo.startsWith('cronograma-');
-    const daCasa = (admin_ && (alvo === 'administracao' || alvo === 'visao-externa')) || (veCronos() && pedeCrono);
+    const daCasa = (admin_ && alvo === 'administracao') || (veTudo(perfil) && alvo === 'visao-externa') || (veCronos() && pedeCrono);
     if (!daCasa && !paginas.some(p => p.slug === alvo)) alvo = paginas[0] ? paginas[0].slug : (perfil.papel === 'admin' ? 'administracao' : '');
     if (ponte && ponte.temPendencia() && !confirm('Há alterações que ainda não foram salvas. Trocar de página mesmo assim?')) {
       history.replaceState(null, '', '#' + aberta); return;
@@ -145,7 +146,7 @@
     $('vazio').hidden = true; $('admin').hidden = true; $('abas').hidden = true;
     document.querySelectorAll('#menu a').forEach(a => { if (a.hash === '#' + (pedeCrono && daCasa ? 'cronogramas' : alvo)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (!alvo) { $('vazio').hidden = false; $('vazio').textContent = 'Nenhum dashboard publicado ainda.'; return; }
-    if (alvo === 'administracao' || alvo === 'visao-externa') { if (perfil.papel === 'admin') { aberta = alvo; $('admin').hidden = false; $('admin').replaceChildren(); if (alvo === 'visao-externa') telaExterna(); else admin(); } return; }
+    if (alvo === 'administracao' || alvo === 'visao-externa') { if (daCasa) { aberta = alvo; $('admin').hidden = false; $('admin').replaceChildren(); if (alvo === 'visao-externa') telaExterna(); else admin(); } return; }
     if (daCasa && pedeCrono) {
       const escolhida = await abrirCronogramas(alvo, n); if (n !== vez) return;
       aberta = alvo; if (!escolhida) return;
@@ -304,7 +305,7 @@
     const corpo = cria('tbody'), aviso = cria('div', { className: 'aviso', textContent: 'Preparando as páginas…' });
     $('admin').replaceChildren(cria('div', {}, cria('h2', { textContent: 'Visão Externa' }),
       cria('p', { textContent: 'Um site por obra, só para leitura e sem login: quem tem o link, abre. Atualiza sozinho quando o Controle de Entregas é salvo.' }), aviso, tab(['Obra', 'Atualizada em', 'Link', ''], corpo)));
-    let falhou = false; try { await CityExternas.atualizar(sb); } catch (e) { falhou = true; }
+    let falhou = false; if (perfil.papel === 'admin') try { await CityExternas.atualizar(sb); } catch (e) { falhou = true; }
     await lerExternas();
     corpo.replaceChildren(...externas.map(x => {
       const url = CityExternas.link(x.slug);
@@ -337,7 +338,7 @@
         const eu = p.user_id === perfil.user_id;
         const sel = cria('select', { disabled: eu, ariaLabel: 'Papel de ' + p.email, onchange: () => mudar(p, { papel: sel.value }) },
           ...Object.entries(PAPEIS).map(([v, t]) => cria('option', { value: v, textContent: t, selected: v === p.papel })));
-        const equipe = p.papel === 'admin' ? 'Todas as obras'
+        const equipe = veTudo(p) ? 'Todas as obras'
           : cria('select', { ariaLabel: 'Equipe de ' + p.email, onchange: () => mudar(p, { equipe_id: equipe.value ? +equipe.value : null }) }, ...opcoesEquipe(p.equipe_id));
         const coord = cria('input', { type: 'checkbox', checked: !!p.coordenador, ariaLabel: 'Coordenador: ' + p.email, title: 'Coordenador: vê os cronogramas de todas as obras', onchange: () => mudar(p, { coordenador: coord.checked }) });
         const acoes = eu ? ['(você)'] : [
@@ -345,15 +346,16 @@
           cria('button', { textContent: 'Novo convite', onclick: async () => { if (!p.trocar_senha && !confirm('A senha atual de ' + p.email + ' deixa de funcionar e a pessoa cria outra pelo convite. Continuar?')) return; try { mostrarConvite(p.nome, p.email, (await funcao({ acao: 'convidar', user_id: p.user_id })).codigo); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } }), ' ',
           cria('button', { className: 'risco', textContent: 'Remover', onclick: async () => { if (!confirm('Remover o acesso de ' + p.email + '?')) return; try { await funcao({ acao: 'remover', user_id: p.user_id }); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } })];
         return cria('tr', {}, cria('td', { textContent: p.nome }), cria('td', { textContent: p.email }), cria('td', {}, sel), cria('td', {}, equipe),
-          cria('td', {}, p.papel === 'admin' ? 'Vê' : coord), cria('td', { textContent: !p.ativo ? 'Bloqueado' : p.trocar_senha ? 'Convite pendente' : 'Ativo' }), cria('td', {}, ...acoes));
+          cria('td', {}, veTudo(p) ? 'Vê' : coord), cria('td', { textContent: !p.ativo ? 'Bloqueado' : p.trocar_senha ? 'Convite pendente' : 'Ativo' }), cria('td', {}, ...acoes));
       }));
     }
     const nome = cria('input', { required: true }), email = cria('input', { type: 'email', required: true });
     const equipeN = cria('select');
-    const papel = cria('select', {}, ...['leitor', 'editor', 'admin'].map(v => cria('option', { value: v, textContent: PAPEIS[v] })));
+    const papel = cria('select', {}, ...['leitor', 'editor', 'gerente', 'admin'].map(v => cria('option', { value: v, textContent: PAPEIS[v] })));
     const novo = cria('form', { className: 'linha', onsubmit: async e => {
       e.preventDefault(); const b = e.submitter; if (b) b.disabled = true;
-      try { const em = email.value.trim().toLowerCase(), r = await funcao({ acao: 'criar', nome: nome.value, email: em, papel: papel.value, equipe_id: papel.value !== 'admin' && equipeN.value ? +equipeN.value : null });
+      try { const em = email.value.trim().toLowerCase(), r = await funcao({ acao: 'criar', nome: nome.value, email: em, papel: papel.value === 'gerente' ? 'leitor' : papel.value, equipe_id: !veTudo({ papel: papel.value }) && equipeN.value ? +equipeN.value : null });
+        if (papel.value === 'gerente') { const { error } = await sb.from('perfis').update({ papel: 'gerente' }).eq('email', em); if (error) throw error; }
         mostrarConvite(nome.value.trim(), em, r.codigo); novo.reset(); listarPessoas(); }
       catch (x) { avisar(avisoP, x.message); }
       if (b) b.disabled = false;
@@ -449,7 +451,7 @@
     }
     $('admin').replaceChildren(
       cria('div', {}, cria('h2', { textContent: 'Equipes' }), cria('p', { textContent: 'Marque as obras que cada equipe pode ver. Vale na hora para quem abrir ou atualizar a página.' }), avisoQ, novaQ, tab(['Equipe', 'Obras', ''], corpoQ)),
-      cria('div', {}, cria('h2', { textContent: 'Pessoas' }), cria('p', { textContent: 'Leitor vê e editor altera o Controle de Entregas, só nas obras da sua equipe. Administrador vê todas as obras, os cronogramas e esta página. Marque Coordenador em quem deve ver, só para leitura, os cronogramas de todas as obras.' }), avisoP, novo, tab(['Nome', 'E-mail', 'Papel', 'Equipe', 'Coordenador', 'Situação', ''], corpoP)),
+      cria('div', {}, cria('h2', { textContent: 'Pessoas' }), cria('p', { textContent: 'Leitor vê e editor altera o Controle de Entregas, só nas obras da sua equipe. Gerente vê tudo, de todas as obras, sem editar. Administrador vê e altera tudo, inclusive esta página. Marque Coordenador em quem deve ver, só para leitura, os cronogramas de todas as obras.' }), avisoP, novo, tab(['Nome', 'E-mail', 'Papel', 'Equipe', 'Coordenador', 'Situação', ''], corpoP)),
       cria('div', {}, cria('h2', { textContent: 'Dashboards' }), cria('p', { textContent: 'Para criar o cronograma de uma obra, use o menu Cronogramas.' }), avisoD, tab(['Nome', 'Quem vê', ''], lista)),
       cria('div', {}, cria('h2', { textContent: 'Backup' }), avisoB, botoes),
       cria('div', {}, cria('h2', { textContent: 'Histórico de alterações' }), cria('p', { textContent: 'Últimas 50 alterações. Nada é perdido ao sobrescrever.' }), avisoH, tab(['Quando', 'Item', 'Tipo', 'Quem', ''], corpoH)));
