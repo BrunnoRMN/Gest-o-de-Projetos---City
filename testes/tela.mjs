@@ -1,0 +1,57 @@
+import { createRequire } from 'module';
+const req = createRequire('/home/user/tools/');
+const { chromium } = req('playwright-core'); const fs = await import('fs');
+const F = process.argv[2] || '/tmp/fotos'; fs.mkdirSync(F, { recursive: true });
+let falhas = 0; const ok = (n, c, x) => { console.log((c ? 'ok    ' : 'FALHA ') + n, c ? '' : JSON.stringify(x)); if (!c) falhas++; };
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+async function pessoa(email, senha, larg = 1400) {
+  const c = await b.newContext({ viewport: { width: larg, height: 850 }, acceptDownloads: true }); const p = await c.newPage(); p.erros = [];
+  p.on('pageerror', e => p.erros.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/fonts|ERR_|Failed to load/.test(m.text())) p.erros.push(m.text()); });
+  await c.route(/cdnjs/, r => r.fulfill({ path: '/home/user/tools/node_modules/' + (/xlsx/.test(r.request().url()) ? 'xlsx/dist/xlsx.full.min.js' : 'chart.js/dist/chart.umd.js'), contentType: 'text/javascript' }));
+  await c.route(/fonts\.g/, r => r.abort());
+  await p.goto('http://127.0.0.1:8099/'); await p.fill('#l-email', email); await p.fill('#l-senha', senha); await p.click('#f-login button'); return p;
+}
+const painel = async p => { for (let i = 0; i < 40; i++) { const f = p.frames()[1]; if (f && await f.evaluate(() => typeof EMPS !== 'undefined' && db && Object.keys(EMPS).length > 0).catch(() => 0)) return f; await p.waitForTimeout(200); } throw Error('painel não abriu'); };
+
+let p = await pessoa('admin@teste.com', 'errada'); await p.waitForTimeout(800);
+ok('senha errada não entra', /incorretos/.test(await p.textContent('#l-msg')) && await p.isHidden('#sistema')); await p.context().close();
+
+const A = await pessoa('admin@teste.com', 'senha-admin-123'), fa = await painel(A);
+const carga = JSON.parse(fs.readFileSync('/home/user/carga/carga-inicial.json')), st = carga.documentos.find(d => d.caminho === 'v2/state').dados;
+ok('painel mostra todas as obras', await fa.evaluate(() => Object.values(EMPS).map(e => e.nome).join()) === Object.values(st.emps).map(e => e.nome).join());
+await A.waitForTimeout(1000); await A.screenshot({ path: F + '/painel.png' });
+ok('menu com 3 dashboards + administração', await A.locator('#menu a').count() === 4);
+
+// Dois editando obras/campos diferentes ao mesmo tempo
+const E = await pessoa('editor@teste.com', 'senha-editor-1'), fe = await painel(E);
+ok('editor pode editar', await fe.evaluate(() => isWriter));
+const alvo = await fa.evaluate(() => { for (const id in EMPS) for (const k in EMPS[id]) if (Array.isArray(EMPS[id][k]) && EMPS[id][k].length > 2) return [id, k]; for (const id in EMPS) for (const k in EMPS[id]) { const o = EMPS[id][k]; if (o && typeof o === 'object') for (const j in o) if (Array.isArray(o[j]) && o[j].length > 2) return [id, k, j]; } });
+const muda = (f, i, v) => f.evaluate(([a, i, v]) => { let o = EMPS; a.forEach(k => o = o[k]); o[i].empresa = v; return persist(); }, [alvo, i, v]);
+await muda(fa, 0, 'EMPRESA A'); await muda(fe, 1, 'EMPRESA B'); await A.waitForTimeout(1500);
+const le = f => f.evaluate(async a => { let o = (await (await parent.__cityClaude.use('db')).doc('v2/state').get()).data().emps; a.forEach(k => o = o[k]); return [o[0].empresa, o[1].empresa]; }, alvo);
+const leMem = f => f.evaluate(a => { let o = EMPS; a.forEach(k => o = o[k]); return [o[0].empresa, o[1].empresa]; }, alvo);
+const L = await pessoa('leitor@teste.com', 'senha-leitor-1'), fl = await painel(L);
+ok('duas pessoas salvando juntas: nada se perde', (await le(fl)).join() === 'EMPRESA A,EMPRESA B', await le(fl));
+ok('leitor é somente leitura', await fl.evaluate(() => !isWriter) && await L.locator('#menu a').count() === 3);
+ok('indicador diz salvo', /Salvo/.test(await A.textContent('#estado')), await A.textContent('#estado'));
+
+// Links e cronogramas
+await L.click('#menu a:has-text("City 39")'); await L.waitForTimeout(1500);
+const fc = L.frames()[1]; ok('cronograma abre com tarefas', await fc.evaluate(() => D.tasks.length > 100 && document.getElementById('regua').children.length > 0)); await L.screenshot({ path: F + '/cronograma.png' });
+await fc.click('a[href*="MfzCohLHkP6MCQNVG1oi3j"]'); await L.waitForTimeout(1200); ok('link do cronograma volta ao painel aqui dentro', L.url().endsWith('#controle-de-entregas') && L.context().pages().length === 1, L.url());
+
+// Administração
+await A.click('#menu a:has-text("Administração")'); await A.waitForTimeout(1200);
+await A.locator('#admin input').first().fill('Fulana Teste'); await A.locator('#admin input[type=email]').fill('nova' + Date.now() + '@teste.com'); await A.click('text=Dar acesso');
+await A.waitForSelector('#admin code'); const senha = await A.textContent('#admin code'); const email = (await A.textContent('.aviso')).match(/de (\S+):/)[1];
+await A.waitForTimeout(500); await A.screenshot({ path: F + '/admin.png' });
+const [dl] = await Promise.all([A.waitForEvent('download'), A.click('text=Baixar backup agora')]); const bk = JSON.parse(fs.readFileSync(await dl.path())); ok('baixa backup', bk.documentos.length === 12 && bk.paginas.length === 3);
+const N = await pessoa(email, senha, 390); await N.waitForSelector('#f-senha:not([hidden])'); await N.fill('#s-1', 'minha-senha-nova'); await N.fill('#s-2', 'minha-senha-nova'); await N.click('#f-senha button'); await painel(N); ok('primeiro acesso troca a senha e entra', true); await N.waitForTimeout(500); await N.screenshot({ path: F + '/celular.png' });
+await N.click('#sair'); await N.waitForSelector('#f-login:not([hidden])'); ok('sair limpa a cópia local', await N.evaluate(() => localStorage.getItem('city_dash_v2') === null)); await N.screenshot({ path: F + '/login.png' });
+
+// O editor recebe a alteração do outro depois da janela de 60 s do painel
+await E.waitForTimeout(Math.max(0, 52000)); for (let i = 0; i < 25 && (await leMem(fe)).join() !== 'EMPRESA A,EMPRESA B'; i++) await E.waitForTimeout(1000);
+ok('tela do editor recebe a alteração do outro', (await leMem(fe)).join() === 'EMPRESA A,EMPRESA B', await leMem(fe));
+await muda(fe, 1, 'EMPRESA C'); await E.waitForTimeout(1000); ok('novo salvamento mantém os dois', (await le(fl)).join() === 'EMPRESA A,EMPRESA C', await le(fl));
+for (const [n, q] of [['admin', A], ['editor', E], ['leitor', L], ['novo', N]]) ok('sem erros na tela: ' + n, !q.erros.length, q.erros.slice(0, 4));
+await b.close(); console.log(falhas ? falhas + ' falha(s)' : 'tudo ok');
