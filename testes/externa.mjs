@@ -29,5 +29,13 @@ for (const [id, arq] of Object.entries(mapa)) { const q = await pub.newPage(); a
 await f.evaluate(() => { const r = EMPS.t3[Object.keys(EMPS.t3).find(k => k === 'PPE')] || Object.values(EMPS.t3).find(v => v && v.PPE).PPE; r[0].resp = 'EMPRESA TESTE X'; return persist(); }).catch(e => ok('editar', false, e.message));
 await p.waitForTimeout(7000); const q = await pub.newPage(); await q.goto(links.t3); 
 ok('salvar no painel atualiza a página externa, mesmo link', /EMPRESA TESTE X/.test(await (await dentro(q)).evaluate(() => document.body.textContent)));
+// Faixa com TAG, nome e imagem da aba Informações; muda quando elas mudam
+const faixa = async (larg, foto) => { const q = await pub.newPage(); await q.setViewportSize({ width: larg, height: 900 }); await q.goto(links.t3); const z = await dentro(q); await q.waitForTimeout(400); if (foto) await q.screenshot({ path: '/tmp/fotos/' + foto });
+  const r = await z.evaluate(() => { const b = document.querySelector('.xb'); return { nome: b.textContent.trim(), foto: b.classList.contains('foto') && /data:image/.test(b.firstElementChild.style.backgroundImage), estreito: ['info', 'crono', 'ent', 'nom'].filter(t => { const p = document.getElementById('p-' + t), h = p.hidden; p.hidden = false; const w = p.clientWidth, m = Math.max(...[...p.children].map(e => e.getBoundingClientRect().width)); p.hidden = h; return m < w - 60; }), rolagem: document.documentElement.scrollWidth - innerWidth }; }); await q.close(); return r; };
+const imagem = 'data:image/jpeg;base64,' + (await import('fs')).readFileSync(process.argv[2] || '/tmp/fachada.jpg').toString('base64');
+await f.evaluate(async img => { await db.doc('emp-info/t3').set({ ...EMPS.t3.info, tag: 'VB9', nomeComercial: 'Royal Teste' }); await db.doc('emp-img/t3').set({ img, savedAt: 'x' }); }, imagem); await p.waitForTimeout(8000);
+let v = await faixa(1900, 'ext-faixa.png'); ok('nome e imagem alterados chegam à Visão externa, na largura toda', v.nome === 'VB9 - Royal Teste' && v.foto && !v.estreito.length && v.rolagem <= 0, v);
+v = await faixa(390, 'ext-faixa-cel.png'); ok('faixa no celular sem rolagem lateral', v.foto && v.rolagem <= 0, v);
+await f.evaluate(() => db.doc('emp-img/t3').delete()); await p.waitForTimeout(8000); v = await faixa(1400); ok('imagem removida sai da Visão externa', !v.foto, v);
 const n = await pub.newPage(); await n.goto('http://127.0.0.1:8099/visao-externa/?obra=city-39'); await n.waitForTimeout(800); ok('link inválido avisa', /não encontrada/.test(await n.textContent('#aviso')));
 ok('sem erros', !erros.length, erros); await b.close(); console.log(falhas ? falhas + ' falha(s)' : 'tudo ok'); process.exit(falhas ? 1 : 0);

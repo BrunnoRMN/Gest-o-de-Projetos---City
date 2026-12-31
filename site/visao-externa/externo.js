@@ -9,7 +9,7 @@
     if (!d) { aviso.textContent = 'Página não encontrada. Peça o link atualizado ao Departamento de Projetos.'; return; }
     let html = d.html;
     if (d.gantt) {
-      const ajuste = '<style>.head,.foot,.tabs{display:none!important}.wrap{padding:10px 10px 12px!important}.g-scroll{max-height:calc(100vh - 210px)!important}</style>' +
+      const ajuste = '<style>.head,.foot,.tabs{display:none!important}.wrap{max-width:none!important;padding:10px 10px 12px!important}.g-scroll{max-height:calc(100vh - 210px)!important}</style>' +
         '<script>addEventListener("load",function(){var b=document.querySelector(".tab[data-t=gantt]");if(b)b.click();});<\/script>';
       const k = d.gantt.lastIndexOf('</body>');
       const g = k < 0 ? d.gantt + ajuste : d.gantt.slice(0, k) + ajuste + d.gantt.slice(k);

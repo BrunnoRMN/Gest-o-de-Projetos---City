@@ -176,6 +176,8 @@
         },
         set: valor => enfileirar(caminho, copia(valor), d => gravar(caminho, d), () => entregar(caminho)),
         async delete() {
+          // Imagem removida vira registro vazio: a Visão externa e as outras telas ficam sabendo
+          if (caminho.startsWith('emp-img/')) return void await enfileirar(caminho, { img: '', savedAt: '' }, d => gravar(caminho, d), () => entregar(caminho));
           const { error } = await sb.from('documentos').delete().eq('caminho', caminho);
           if (error) throw erro('unavailable', error.message);
           delete base[caminho];

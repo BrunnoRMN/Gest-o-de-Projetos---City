@@ -1,7 +1,7 @@
 // Gera as páginas de Visão externa a partir do próprio painel, no navegador de quem edita.
 // O painel roda num quadro isolado (sem acesso à sessão) e devolve só as partes externas.
 (function () {
-  const VERSAO = '1';
+  const VERSAO = '2';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const AGENTE = `
@@ -29,29 +29,36 @@ window.addEventListener('message', function (ev) {
 });
 parent.postMessage({ tipo: 'pronto' }, '*');`;
 
-  function montar(nome, dadosDe, r, dica) {
+  function montar(nome, info, dadosDe, r, dica) {
     const alternativa = r.crono.replace(r.entregas, '');
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(nome)} · Visão externa</title>
 <style>${r.css}
 html,body{background:var(--bg)}
-.xw{max-width:1280px;margin:0 auto;padding:0 16px 40px}
-.xh{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:2px solid #e07820;flex-wrap:wrap}
-.xh img{height:44px;width:auto;background:#fff;padding:5px 9px;box-sizing:content-box}
-.xh h1{font-size:18px;font-weight:800;color:var(--t1);margin:0}
-.xh .sub{font-size:11px;color:var(--t2);margin-top:2px}
+.xw{padding:0 20px 40px}
+.xh{display:flex;align-items:center;gap:14px;padding:8px 20px;background:#fff;color:#3c3e43;border-bottom:3px solid #e07820;flex-wrap:wrap}
+.xh img{height:34px;width:auto}
+.xh .sub{font-size:12px;margin-left:auto}
+.xb{position:relative;isolation:isolate;display:flex;align-items:flex-end;min-height:84px;box-sizing:border-box;padding:18px 20px;background:#222;border-bottom:2px solid #e07820}
+.xb h1{font-size:28px;line-height:1.2;font-weight:700;color:#fff;margin:0;overflow-wrap:anywhere}
+.xb.foto{min-height:clamp(240px,21vw,420px)}
+.xb.foto h1{text-shadow:0 1px 6px rgba(0,0,0,.7)}
+.xb .fundo{position:absolute;inset:0;z-index:-1;background:center 17%/cover no-repeat}
+.xb.foto .fundo::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.85),rgba(0,0,0,.45) 25%,rgba(0,0,0,0) 50%)}
+.xp>div{max-width:none!important}
 .xt{display:flex;gap:2px;margin:14px 0 16px;border-bottom:1px solid var(--b1);overflow-x:auto}
 .xt button{padding:8px 16px;font:600 12px 'Segoe UI',Arial,sans-serif;color:#aaa;background:none;border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;white-space:nowrap}
 .xt button:hover{color:#e8e8e8;background:var(--s1)}
 .xt button[aria-selected=true]{color:#e07820;background:var(--s1);border-color:var(--b1)}
 .xp{overflow-x:auto}.xp[hidden]{display:none!important}
 .xf{font-size:10px;color:var(--t2);text-align:right;margin-top:18px}
-@media(max-width:700px){.xp div[style*="grid-template-columns:auto 1fr 1fr"]{grid-template-columns:1fr!important}}
+@media(max-width:700px){.xb h1{font-size:21px}.xh .sub{margin-left:0}.xp div[style*="grid-template-columns:auto 1fr 1fr"]{grid-template-columns:1fr!important}}
 </style></head><body>
+<div class="xh">
+  ${r.logo ? `<img src="${esc(r.logo)}" alt="City Soluções Urbanas">` : ''}
+  <div class="sub">Visão externa · somente leitura · dados de ${esc(dadosDe)}</div>
+</div>
+<div class="xb"><div class="fundo"></div><h1>${esc([String(info.tag || '').trim(), String(info.nomeComercial || '').trim() || nome].filter(Boolean).join(' - '))}</h1></div>
 <div class="xw">
-  <div class="xh">
-    ${r.logo ? `<img src="${esc(r.logo)}" alt="City Soluções Urbanas">` : ''}
-    <div><h1>${esc(nome)}</h1><div class="sub">Visão externa · somente leitura · dados de ${esc(dadosDe)}</div></div>
-  </div>
   <div class="xt" role="tablist">
     <button role="tab" data-t="info" aria-selected="true">📋 Informações</button>
     <button role="tab" data-t="crono" aria-selected="false">📅 Cronograma</button>
@@ -70,6 +77,9 @@ html,body{background:var(--bg)}
   bs.forEach(function(b){ b.addEventListener('click',function(){
     bs.forEach(function(x){ var on=x===b; x.setAttribute('aria-selected',on); document.getElementById('p-'+x.dataset.t).hidden=!on; });
   }); });
+  // A imagem da faixa é a mesma da aba Informações
+  var im=[].slice.call(document.querySelectorAll('#p-info img')).filter(function(x){ return /^data:image\\//.test(x.getAttribute('src')||''); })[0];
+  if(im){ var b=document.querySelector('.xb'); b.className='xb foto'; b.firstElementChild.style.backgroundImage='url("'+im.getAttribute('src')+'")'; }
 })();
 ${dica}
 <\/script></body></html>`;
@@ -137,7 +147,7 @@ ${dica}
         for (const o of fazer) {
           const nome = obras[o.id].obra.nome || o.id;
           const r = await g.partes({ id: o.id, emps: JSON.parse(JSON.stringify({ [o.id]: obras[o.id].obra })), info: o.info, img: o.img });
-          const { error } = await sb.rpc('publicar_externa', { p_emp: o.id, p_titulo: nome, p_html: montar(nome, obras[o.id].updatedAt || hoje, r, dica), p_impressao: o.impressao, p_dados_de: dadosDe });
+          const { error } = await sb.rpc('publicar_externa', { p_emp: o.id, p_titulo: nome, p_html: montar(nome, o.info, obras[o.id].updatedAt || hoje, r, dica), p_impressao: o.impressao, p_dados_de: dadosDe });
           if (error) throw error;
         }
       } finally { g.fechar(); }
