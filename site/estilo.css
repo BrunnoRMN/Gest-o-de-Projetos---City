@@ -22,7 +22,7 @@ header img{height:38px}
 #estado{font-size:13px;color:var(--sub)}#estado.erro{color:#B3261E;font-weight:600}#quem{font-size:13px;color:var(--sub)}
 #quadro{flex:1;border:0;width:100%;background:#fff}
 #admin{flex:1;overflow:auto;padding:20px;background:var(--claro)}
-#admin>div{background:#fff;border:1px solid var(--lin);padding:18px;margin:0 auto 18px;max-width:1080px}
+#admin>div{background:#fff;border:1px solid var(--lin);padding:18px;margin:0 auto 18px;max-width:1240px}
 #admin h2{font-size:18px;margin:0 0 6px}#admin p{margin:0 0 12px;color:var(--sub)}
 .linha{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px}.linha label{display:grid;gap:3px;font-size:13px}
 .rolar{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--lin);white-space:nowrap}
@@ -30,3 +30,4 @@ th{font-size:13px;color:var(--sub)}
 .aviso{border-left:4px solid var(--lar);background:#FFF6EC;padding:10px 12px;margin-bottom:12px;overflow-wrap:anywhere}
 .aviso code{font-size:16px;user-select:all}
 #vazio{color:#fff;text-align:center;margin:15vh 20px}
+.obras{white-space:normal}.obras label{display:inline-block;margin:2px 14px 2px 0}

@@ -12,10 +12,15 @@ Site estático (GitHub Pages) + Supabase (login, banco e permissões).
 | `backup/Codigo.gs` | Google Apps Script: backup semanal no Drive e no e-mail |
 | `testes/` | Testes do banco e das telas contra o Supabase local |
 
-## Papéis
-- **Leitor:** só vê.
-- **Editor:** altera os dados do controle de entregas.
-- **Administrador:** também gerencia pessoas, dashboards, backup e histórico.
+## Papéis e equipes
+- **Leitor:** vê o Controle de Entregas, só nas obras da sua equipe.
+- **Editor:** também altera essas obras. Obra nova criada por ele entra na equipe dele.
+- **Administrador:** vê todas as obras, os cronogramas e a Administração; cria equipes, escolhe as obras de cada uma e exclui obras.
+
+A separação é feita no banco (RLS): cada obra é um documento `obra/<id>`, e o banco só entrega a cada pessoa as obras da equipe dela. A `ponte.js` remonta para o painel o documento único que ele espera.
+
+## Visão externa
+Uma página por obra em `externo.html?obra=<código>`, aberta sem login e só para leitura. O navegador de quem edita o painel a regrava após cada salvamento (`externas.js`), e o Gantt vem do cronograma vinculado. Os links ficam em Administração.
 
 ## Backup semanal
 1. No sistema: Administração > Backup > **Gerar chave do backup semanal**.

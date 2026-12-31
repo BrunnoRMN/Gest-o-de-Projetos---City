@@ -15,7 +15,7 @@
   }
   // sessionStorage: ao fechar o navegador, é preciso entrar de novo
   const sb = supabase.createClient(cfg.url, cfg.chave, { auth: { storage: window.sessionStorage, detectSessionInUrl: false } });
-  let perfil = null, paginas = [], ponte = null, aberta = null, senhaAtual = '', vez = 0;
+  let perfil = null, paginas = [], externas = [], ponte = null, aberta = null, senhaAtual = '', vez = 0;
 
   // ---------- Entrada ----------
   function mostrarLogin(msg) {
@@ -73,19 +73,31 @@
 
   // ---------- Menu e dashboards ----------
   async function carregarMenu() {
-    const { data } = await sb.from('paginas').select('slug,titulo,grupo,ordem,origem_url').order('ordem').order('slug');
+    const { data } = await sb.from('paginas').select('slug,titulo,grupo,ordem,origem_url,somente_admin').order('ordem').order('slug');
     paginas = data || [];
     const itens = paginas.map(p => cria('a', { href: '#' + p.slug, textContent: p.titulo }));
     if (perfil.papel === 'admin') itens.push(cria('a', { href: '#administracao', textContent: 'Administração' }));
-    $('menu').replaceChildren(...itens);
+    $('menu').replaceChildren(...(itens.length > 1 ? itens : []));
   }
   function estado(s) {
     const e = $('estado'); e.className = s.falhou ? 'erro' : '';
+    if (!s.pendentes && !s.falhou) agendarExternas(4000);
     e.textContent = s.falhou ? '⚠ A última alteração não foi salva no servidor' : s.pendentes ? 'Salvando…' : 'Salvo no servidor';
+  }
+  // Páginas de Visão externa: refeitas alguns segundos depois de cada salvamento
+  let tExt = 0;
+  async function lerExternas() {
+    const { data } = await sb.from('externas').select('emp_id,slug,titulo,atualizado_em').eq('ativa', true).neq('impressao', '').order('titulo');
+    externas = data || []; window.__ligarExternas && window.__ligarExternas();
+  }
+  function agendarExternas(espera) {
+    clearTimeout(tExt); if (perfil.papel === 'leitor') return;
+    tExt = setTimeout(async () => { try { await CityExternas.atualizar(sb); await lerExternas(); } catch (e) { console.warn('Visão externa não atualizada:', e.message); } }, espera);
   }
   async function fechar() {
     $('quadro').hidden = true; $('quadro').removeAttribute('srcdoc'); $('estado').textContent = '';
     localStorage.removeItem(LS_PAINEL);
+    window.__ligarExternas = null;
     const p = ponte; ponte = null; aberta = null; if (p) await p.encerrar();
   }
   async function rota() {
@@ -109,11 +121,30 @@
     ponte = CityPonte.criarPonte(sb, perfil, estado);
     window.__cityClaude = ponte.claude;
     // O dashboard roda num quadro da mesma origem e encontra window.claude pronto, como no Claude
-    const inicio = '<script>window.claude=parent.__cityClaude;<\/script>';
-    const html = data.html.replace(/<head[^>]*>/i, m => m + inicio);
+    // Só o administrador abre os cronogramas; para os demais, os atalhos para eles somem do painel
+    const inicio = '<script>window.claude=parent.__cityClaude;<\/script>' +
+      (perfil.papel === 'admin' ? '' : '<style>a[href^="https://claude.ai/"]{display:none!important}</style>');
+    // Os botões "Visão externa" e "Copiar link" do painel passam a usar as páginas deste site
+    const fim = '<script>if(typeof EXT_LINKS==="object"&&typeof atualizarBotoesExterno==="function")parent.__externasNoPainel(EXT_LINKS,atualizarBotoesExterno);<\/script>';
+    window.__externasNoPainel = (links, redesenhar) => {
+      window.__ligarExternas = () => {
+        Object.keys(links).forEach(k => delete links[k]);
+        externas.forEach(x => { links[x.emp_id] = CityExternas.link(x.slug); });
+        try { redesenhar(); } catch (e) {}
+      };
+      window.__ligarExternas();
+    };
+    const corpo = data.html.replace(/<head[^>]*>/i, m => m + inicio), k = corpo.lastIndexOf('</body>');
+    const html = k < 0 ? corpo + fim : corpo.slice(0, k) + fim + corpo.slice(k);
     const q = $('quadro');
     q.onload = () => { try { q.contentDocument.addEventListener('click', interceptar, true); } catch (e) {} };
+    if (alvo === 'controle-de-entregas' && perfil.papel !== 'admin') {
+      const { count } = await sb.from('documentos').select('caminho', { count: 'exact', head: true }).like('caminho', 'obra/%');
+      if (n !== vez) return;
+      if (count === 0) { $('vazio').hidden = false; $('vazio').textContent = 'Nenhuma obra liberada para a sua equipe ainda. Fale com o administrador.'; return; }
+    }
     q.srcdoc = html; q.hidden = false;
+    if (alvo === 'controle-de-entregas') { lerExternas(); agendarExternas(3000); }
   }
   // Links entre dashboards (antes apontavam para claude.ai) abrem aqui dentro
   function interceptar(ev) {
@@ -143,6 +174,9 @@
     const senhaDe = (email, s) => avisar(avisoP, 'Senha provisória de ' + email + ': ', cria('code', { textContent: s }),
       cria('br'), 'Envie para a pessoa agora: ela não aparece de novo. No primeiro acesso o sistema pede uma senha nova.');
 
+    let equipes = [];
+    const opcoesEquipe = atual => [cria('option', { value: '', textContent: 'Sem equipe (não vê obras)', selected: !atual }),
+      ...equipes.map(q => cria('option', { value: q.id, textContent: q.nome, selected: q.id === atual }))];
     async function listarPessoas() {
       const { data, error } = await sb.from('perfis').select('*').order('email');
       if (error) return avisar(avisoP, 'Erro ao listar: ' + error.message);
@@ -151,22 +185,60 @@
         const eu = p.user_id === perfil.user_id;
         const sel = cria('select', { disabled: eu, ariaLabel: 'Papel de ' + p.email, onchange: () => mudar(p, { papel: sel.value }) },
           ...Object.entries(PAPEIS).map(([v, t]) => cria('option', { value: v, textContent: t, selected: v === p.papel })));
+        const equipe = p.papel === 'admin' ? 'Todas as obras'
+          : cria('select', { ariaLabel: 'Equipe de ' + p.email, onchange: () => mudar(p, { equipe_id: equipe.value ? +equipe.value : null }) }, ...opcoesEquipe(p.equipe_id));
         const acoes = eu ? ['(você)'] : [
           cria('button', { textContent: p.ativo ? 'Bloquear' : 'Liberar', onclick: () => mudar(p, { ativo: !p.ativo }) }), ' ',
           cria('button', { textContent: 'Nova senha', onclick: async () => { try { senhaDe(p.email, (await funcao({ acao: 'redefinir', user_id: p.user_id })).senha); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } }), ' ',
           cria('button', { className: 'risco', textContent: 'Remover', onclick: async () => { if (!confirm('Remover o acesso de ' + p.email + '?')) return; try { await funcao({ acao: 'remover', user_id: p.user_id }); } catch (e) { avisar(avisoP, e.message); } listarPessoas(); } })];
-        return cria('tr', {}, cria('td', { textContent: p.nome }), cria('td', { textContent: p.email }), cria('td', {}, sel),
+        return cria('tr', {}, cria('td', { textContent: p.nome }), cria('td', { textContent: p.email }), cria('td', {}, sel), cria('td', {}, equipe),
           cria('td', { textContent: !p.ativo ? 'Bloqueado' : p.trocar_senha ? 'Aguardando 1º acesso' : 'Ativo' }), cria('td', {}, ...acoes));
       }));
     }
     const nome = cria('input', { required: true }), email = cria('input', { type: 'email', required: true });
+    const equipeN = cria('select');
     const papel = cria('select', {}, ...['leitor', 'editor', 'admin'].map(v => cria('option', { value: v, textContent: PAPEIS[v] })));
     const novo = cria('form', { className: 'linha', onsubmit: async e => {
       e.preventDefault(); const b = e.submitter; if (b) b.disabled = true;
-      try { const r = await funcao({ acao: 'criar', nome: nome.value, email: email.value, papel: papel.value }); senhaDe(email.value, r.senha); novo.reset(); listarPessoas(); }
+      try { const r = await funcao({ acao: 'criar', nome: nome.value, email: email.value, papel: papel.value });
+        const eq = equipeN.value ? await sb.from('perfis').update({ equipe_id: +equipeN.value }).eq('email', email.value.trim().toLowerCase()) : {};
+        senhaDe(email.value, r.senha); if (eq.error) avisoP.append(cria('br'), 'A equipe não foi gravada: escolha na lista abaixo.'); novo.reset(); listarPessoas(); }
       catch (x) { avisar(avisoP, x.message); }
       if (b) b.disabled = false;
-    } }, cria('label', {}, 'Nome', nome), cria('label', {}, 'E-mail', email), cria('label', {}, 'Papel', papel), cria('button', { className: 'pri', textContent: 'Dar acesso' }));
+    } }, cria('label', {}, 'Nome', nome), cria('label', {}, 'E-mail', email), cria('label', {}, 'Papel', papel), cria('label', {}, 'Equipe', equipeN), cria('button', { className: 'pri', textContent: 'Dar acesso' }));
+
+    // Equipes
+    const avisoQ = cria('div', { hidden: true }), corpoQ = cria('tbody');
+    async function listarEquipes() {
+      const [q, v, o] = await Promise.all([sb.from('equipes').select('*').order('nome'), sb.from('equipe_obras').select('*'),
+        sb.from('documentos').select('caminho,nome:dados->obra->>nome').like('caminho', 'obra/%').order('ordem')]);
+      const err = q.error || v.error || o.error; if (err) return avisar(avisoQ, 'Erro ao listar: ' + err.message);
+      equipes = q.data;
+      const obras = o.data.map(x => ({ id: x.caminho.slice(5), nome: x.nome || x.caminho.slice(5) }));
+      corpoQ.replaceChildren(...equipes.map(e => cria('tr', {}, cria('td', { textContent: e.nome }),
+        cria('td', { className: 'obras' }, ...obras.map(b => {
+          const cx = cria('input', { type: 'checkbox', checked: v.data.some(x => x.equipe_id === e.id && x.emp_id === b.id), onchange: async () => {
+            const r = cx.checked ? await sb.from('equipe_obras').insert({ equipe_id: e.id, emp_id: b.id })
+              : await sb.from('equipe_obras').delete().eq('equipe_id', e.id).eq('emp_id', b.id);
+            if (r.error) avisar(avisoQ, r.error.message); listarEquipes();
+          } });
+          return cria('label', {}, cx, ' ' + b.nome);
+        })),
+        cria('td', {}, cria('button', { className: 'risco', textContent: 'Remover', onclick: async () => {
+          if (!confirm('Remover a equipe "' + e.nome + '"? As pessoas dela ficam sem acesso às obras.')) return;
+          const { error } = await sb.from('equipes').delete().eq('id', e.id); if (error) avisar(avisoQ, error.message); listarEquipes();
+        } })))));
+      const soltas = obras.filter(b => !v.data.some(x => x.emp_id === b.id)).map(b => b.nome);
+      if (soltas.length && equipes.length) avisar(avisoQ, 'Sem equipe, só o administrador vê: ' + soltas.join(', ') + '.'); else avisoQ.hidden = true;
+      const sel = equipeN.value; equipeN.replaceChildren(...opcoesEquipe(+sel || null));
+      listarPessoas();
+    }
+    const nomeQ = cria('input', { required: true, placeholder: 'Equipe Nayda' });
+    const novaQ = cria('form', { className: 'linha', onsubmit: async e => {
+      e.preventDefault(); const { error } = await sb.from('equipes').insert({ nome: nomeQ.value.trim() });
+      if (error) return avisar(avisoQ, error.code === '23505' ? 'Já existe uma equipe com esse nome.' : error.message);
+      novaQ.reset(); listarEquipes();
+    } }, cria('label', {}, 'Nome da equipe', nomeQ), cria('button', { className: 'pri', textContent: 'Criar equipe' }));
 
     // Dashboards
     const avisoD = cria('div', { hidden: true }), lista = cria('tbody');
@@ -179,7 +251,7 @@
           const { error } = await sb.from('paginas').update({ html: await f.text() }).eq('slug', p.slug);
           avisar(avisoD, error ? error.message : p.titulo + ' atualizado.');
         } });
-        return cria('tr', {}, cria('td', { textContent: p.titulo }), cria('td', { textContent: p.grupo }), cria('td', {}, arq, cria('button', { textContent: 'Trocar arquivo HTML', onclick: () => arq.click() })));
+        return cria('tr', {}, cria('td', { textContent: p.titulo }), cria('td', { textContent: p.somente_admin ? 'Só administrador' : 'Toda a equipe' }), cria('td', {}, arq, cria('button', { textContent: 'Trocar arquivo HTML', onclick: () => arq.click() })));
       }));
     }
     const tit = cria('input', { required: true, placeholder: 'Cronograma City 45' }), arqN = cria('input', { type: 'file', accept: '.html', required: true });
@@ -190,6 +262,19 @@
       avisar(avisoD, error ? (error.code === '23505' ? 'Já existe um dashboard com esse nome.' : error.message) : 'Dashboard publicado.');
       if (!error) { novaP.reset(); listarPaginas(); }
     } }, cria('label', {}, 'Nome do dashboard', tit), cria('label', {}, 'Arquivo HTML', arqN), cria('button', { className: 'pri', textContent: 'Publicar' }));
+
+    // Visão externa
+    const corpoX = cria('tbody');
+    async function listarExternas() {
+      await lerExternas();
+      corpoX.replaceChildren(...externas.map(x => {
+        const url = CityExternas.link(x.slug);
+        const b = cria('button', { textContent: 'Copiar link', onclick: async () => { await navigator.clipboard.writeText(url); b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar link'; }, 2000); } });
+        return cria('tr', {}, cria('td', { textContent: x.titulo }), cria('td', { textContent: dt(x.atualizado_em) }),
+          cria('td', {}, cria('a', { href: url, target: '_blank', rel: 'noopener', textContent: 'Abrir' }), ' ', b));
+      }));
+    }
+    CityExternas.atualizar(sb).catch(() => {}).then(listarExternas);
 
     // Backup
     const avisoB = cria('div', { hidden: true });
@@ -234,11 +319,13 @@
     }
     const tab = (cols, corpo) => cria('div', { className: 'rolar' }, cria('table', {}, cria('thead', {}, cria('tr', {}, ...cols.map(c => cria('th', { textContent: c })))), corpo));
     $('admin').replaceChildren(
-      cria('div', {}, cria('h2', { textContent: 'Pessoas' }), cria('p', { textContent: 'Leitor só vê. Editor altera os dados do controle de entregas. Administrador também gerencia pessoas, dashboards e backup.' }), avisoP, novo, tab(['Nome', 'E-mail', 'Papel', 'Situação', ''], corpoP)),
-      cria('div', {}, cria('h2', { textContent: 'Dashboards' }), avisoD, novaP, tab(['Nome', 'Grupo', ''], lista)),
+      cria('div', {}, cria('h2', { textContent: 'Equipes' }), cria('p', { textContent: 'Marque as obras que cada equipe pode ver. Vale na hora para quem abrir ou atualizar a página.' }), avisoQ, novaQ, tab(['Equipe', 'Obras', ''], corpoQ)),
+      cria('div', {}, cria('h2', { textContent: 'Pessoas' }), cria('p', { textContent: 'Leitor vê e editor altera o Controle de Entregas, só nas obras da sua equipe. Administrador vê todas as obras, os cronogramas e esta página.' }), avisoP, novo, tab(['Nome', 'E-mail', 'Papel', 'Equipe', 'Situação', ''], corpoP)),
+      cria('div', {}, cria('h2', { textContent: 'Dashboards' }), avisoD, novaP, tab(['Nome', 'Quem vê', ''], lista)),
+      cria('div', {}, cria('h2', { textContent: 'Visão externa' }), cria('p', { textContent: 'Abre sem login, só para leitura, para quem tiver o link. Atualiza sozinha quando o Controle de Entregas é salvo.' }), tab(['Obra', 'Atualizada em', ''], corpoX)),
       cria('div', {}, cria('h2', { textContent: 'Backup' }), avisoB, botoes),
       cria('div', {}, cria('h2', { textContent: 'Histórico de alterações' }), cria('p', { textContent: 'Últimas 50 alterações. Nada é perdido ao sobrescrever.' }), avisoH, tab(['Quando', 'Item', 'Tipo', 'Quem', ''], corpoH)));
-    listarPessoas(); listarPaginas(); listarHist();
+    listarEquipes(); listarPaginas(); listarHist();
   }
 
   sb.auth.getSession().then(({ data }) => data.session ? entrar() : mostrarLogin());
